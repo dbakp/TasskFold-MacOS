@@ -302,9 +302,9 @@ struct SidebarToolsMenu: View {
             Button("Weekly review", systemImage: "checklist") { workspace.toolRequest = .weeklyReview }.accessibilityIdentifier("openWeeklyReview")
             Button("Insights", systemImage: "chart.xyaxis.line") { workspace.toolRequest = .insights }.accessibilityIdentifier("openInsights")
             Button("Templates", systemImage: "square.stack.3d.up") { workspace.toolRequest = .templates }.accessibilityIdentifier("openTemplates")
-            if !store.localMode {
-                Button(store.sharedCaptureDraftCount > 0 ? "Shared drafts (\(store.sharedCaptureDraftCount))" : "Shared drafts", systemImage: "square.and.arrow.down") { workspace.toolRequest = .sharedDrafts }.accessibilityIdentifier("openSharedDrafts")
-            }
+            // Also in local mode: the share extension saves drafts there (the app publishes its workspace whenever
+            // `sharedCaptureAvailable`), and this row is the only way to review them (as on iOS).
+            Button(store.sharedCaptureDraftCount > 0 ? "Shared drafts (\(store.sharedCaptureDraftCount))" : "Shared drafts", systemImage: "square.and.arrow.down") { workspace.toolRequest = .sharedDrafts }.accessibilityIdentifier("openSharedDrafts")
             Divider()
             Button("Pinned notes", systemImage: "pin") { workspace.toolRequest = .pinnedNotes }.accessibilityIdentifier("openPinnedNotes")
             Button("Project pulse", systemImage: "chart.bar") { workspace.toolRequest = .projectPulse }.accessibilityIdentifier("openProjectPulse")
