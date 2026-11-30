@@ -175,7 +175,7 @@ I'd finish the subtask migration, because it protects data. The rest should ship
 ### Security and standout features (13–14 November 2026)
 - **Security review (Fable, read-only):** no critical findings, no secrets in either repo or its history, RLS on every table, hosted and repo migrations match (232). Two high findings need you (see decision 5).
 - **Client hardening, done:** link previews always show the real host and only auto-fetch for your own unshared tasks; 10-character passwords and re-authentication to change one; Mac session in the data-protection Keychain with migration; iOS file sharing removed from Release; test launch arguments compiled out of Release ([Mac #156](https://github.com/dbakp/TasskFold-MacOS/pull/156), [iOS #160](https://github.com/dbakp/TaskFold-iOS/pull/160)).
-- **Server hardening, ready but not deployed:** one migration (drop avatar listing, bucket size/MIME limits, revoke stale anon grants and public pg_net access, link invitations only for confirmed emails) and fixes to `check-due-tasks`, `delete-account`, `import-todoist` and webhook ports ([iOS #158](https://github.com/dbakp/TaskFold-iOS/pull/158), [Mac #154](https://github.com/dbakp/TasskFold-MacOS/pull/154)). Held for your go: rotate `CRON_SECRET` to 32+ characters first, and check reminders and webhooks still send after deploy.
+- **Server hardening, deployed (13–14 November 2026; confirmed on hosted 21 November):** migration `20261113090000_server_security_hardening` is applied (the public avatar listing policy is gone), and `check-due-tasks`, `delete-account`, `import-todoist` and the webhook functions were redeployed ([iOS #158](https://github.com/dbakp/TaskFold-iOS/pull/158), [Mac #154](https://github.com/dbakp/TasskFold-MacOS/pull/154)). `CRON_SECRET`'s length cannot be read back; rotating it to 32+ characters stays with you.
 - **Capacity ring, done:** the hourly planner header shows planned vs free time, with a confirmed, undoable Fit my day ([Mac #155](https://github.com/dbakp/TasskFold-MacOS/pull/155), [iOS #159](https://github.com/dbakp/TaskFold-iOS/pull/159)).
 - **Standout features, done (14 November):**
   - Mac menu bar now/next with an optional menu bar title, and a ranked ⌘K command bar ([Mac #157](https://github.com/dbakp/TasskFold-MacOS/pull/157), [iOS #161](https://github.com/dbakp/TaskFold-iOS/pull/161)). Mac UI tests for it still need a run on an unlocked Mac.
@@ -185,7 +185,7 @@ I'd finish the subtask migration, because it protects data. The rest should ship
   - Handoff between devices (IDs only) and a Watch "Next task" complication ([Mac #162](https://github.com/dbakp/TasskFold-MacOS/pull/162), [iOS #166](https://github.com/dbakp/TaskFold-iOS/pull/166)). Watch "Start focus" runs on the Watch only for now.
   - Weekly review: Inbox, slipped tasks, estimates, projects without a next action, Someday, next week ([Mac #165](https://github.com/dbakp/TasskFold-MacOS/pull/165), [iOS #169](https://github.com/dbakp/TaskFold-iOS/pull/169)).
   - Show time blocks in Calendar: opt-in, one-way, into a "Taskfold" calendar; excluded from busy time ([Mac #166](https://github.com/dbakp/TasskFold-MacOS/pull/166), [iOS #170](https://github.com/dbakp/TaskFold-iOS/pull/170)).
-  - Next: dependencies lite ("blocked by", "waiting on") needs a migration, so its PRs wait for your deploy go. Live Activities stay removed, as you decided on 14 September.
+  - Dependencies lite ("blocked by", "waiting on") is deployed: migration `20261114120000_task_dependencies_lite` is on hosted and both apps have the Dependencies section (confirmed 21 November). Live Activities stay removed, as you decided on 14 September.
 - **Not building:** notes/wiki, chat, CRM, Gantt or billing, cloud AI that moves tasks without asking, social feeds, web or Android clients for now.
 
 ### A lighter Mac (19 November 2026)
@@ -202,13 +202,29 @@ I'd finish the subtask migration, because it protects data. The rest should ship
 - [x] A task detail pane beside the list on wide iPads (380 pt, like the Mac's inspector; saves as you go; team text saves on leaving the field), and large titles over the reading column ([iOS #233](https://github.com/dbakp/TaskFold-iOS/pull/233)).
 - [x] Calendar: swipe between weeks, drag all-day tasks onto an hour and back, and a daylight-saving fix for the week grid ([iOS #232](https://github.com/dbakp/TaskFold-iOS/pull/232), Core [Mac #217](https://github.com/dbakp/TasskFold-MacOS/pull/217)).
 - [x] One sidebar in every orientation instead of the portrait top tab bar: Today, Inbox, Upcoming, Calendar, Browse and Projects; overlays below 1100 pt; "+" in the toolbar; ⌘1–4 as on the Mac ([iOS #234](https://github.com/dbakp/TaskFold-iOS/pull/234)).
-- [ ] Check on a real iPad with a keyboard: Esc closing the pane and the overlay sidebar; the edge swipe on a pushed board.
+- [x] Esc closes the task pane and the overlay sidebar, and the left-edge swipe opens the sidebar everywhere, Calendar included; on a pushed board it is Back. Proven in the Simulator with UIKit's Escape input (⌘.); a physical Esc key is not ([iOS #240](https://github.com/dbakp/TaskFold-iOS/pull/240)).
 - [x] Sections keep their place when switching: scroll, Calendar's week and mode, an Upcoming board, the detail pane and the Plan tray; Inbox is its own iPad section. Pushed Browse screens come back rebuilt (scroll resets) and Someday, Habits and All tasks return to Browse's first screen ([iOS #236](https://github.com/dbakp/TaskFold-iOS/pull/236)).
 - [x] Favorites, Projects, Filters and Labels in the sidebar in the Mac's order: collapsible, hidden when empty, lazy for hundreds of rows ([iOS #237](https://github.com/dbakp/TaskFold-iOS/pull/237)).
 - [x] Mac inspector: a team task's title and notes save on leaving the field, Return, switching tasks, closing and quit, not on each typing pause ([Mac #219](https://github.com/dbakp/TasskFold-MacOS/pull/219)).
-- [ ] Calendar: the left edge no longer turns the week, but in the Simulator the edge swipe still does not open the sidebar over the week grid. Check on a device.
 - [ ] Next: Browse sits about 22 pt lower since #236 (inline bar); dark-mode captures of the new sidebar sections.
 
+
+### Full signed UI suite (21–22 November 2026)
+- Simulator builds were unsigned, so every Keychain read failed (-34018): Keychain features went untested and a false "Account removal paused" banner showed everywhere. Simulator runs are now ad hoc signed, and the whole UI suite (977 tests, plus the reserved team, p1, adoption, heading and removal hosts) was run signed and every failure root-caused.
+- **App bugs fixed:**
+  - False removal banner when the Keychain is locked or unreadable; retries after unlock ([iOS #239](https://github.com/dbakp/TaskFold-iOS/pull/239), [Mac #221](https://github.com/dbakp/TasskFold-MacOS/pull/221)). Removal banner usable at the largest text, and no empty 250 pt band above every screen ([iOS #242](https://github.com/dbakp/TaskFold-iOS/pull/242), [Mac #222](https://github.com/dbakp/TasskFold-MacOS/pull/222)).
+  - Photo picker froze the editor at 100% CPU ([iOS #245](https://github.com/dbakp/TaskFold-iOS/pull/245), [Mac #223](https://github.com/dbakp/TasskFold-MacOS/pull/223)).
+  - Calendar collapse left hidden controls tappable ([iOS #243](https://github.com/dbakp/TaskFold-iOS/pull/243)).
+  - A drag that starts on a block now scrolls the week grid and Day view; hold-then-drag still moves, a still hold opens the menu; the all-day Schedule button is reachable in landscape ([iOS #247](https://github.com/dbakp/TaskFold-iOS/pull/247)).
+  - Optional server reads (Undo discovery, place drafts) wait while a team action awaits review ([iOS #248](https://github.com/dbakp/TaskFold-iOS/pull/248), [Mac #224](https://github.com/dbakp/TasskFold-MacOS/pull/224)).
+  - Print and CSV kept no rows under a heading ([iOS #249](https://github.com/dbakp/TaskFold-iOS/pull/249), [Mac #225](https://github.com/dbakp/TasskFold-MacOS/pull/225)).
+  - Bulk-assign sheet: the bottom search bar swallowed taps on the last rows ([iOS #252](https://github.com/dbakp/TaskFold-iOS/pull/252)).
+  - Reminder rows read as one run-on label; Project pulse and Shared drafts hidden without an account; the team cache rewritten on every launch ([iOS #253](https://github.com/dbakp/TaskFold-iOS/pull/253), [#256](https://github.com/dbakp/TaskFold-iOS/pull/256), [Mac #226](https://github.com/dbakp/TasskFold-MacOS/pull/226)).
+  - Shared repeat lost its private draft; shared label chips showed personal labels ([iOS #254](https://github.com/dbakp/TaskFold-iOS/pull/254), [Mac #227](https://github.com/dbakp/TasskFold-MacOS/pull/227)).
+- **Tests brought up to date** with the redesigns (Settings and Browse below the fold, Reminders sheet, Text style menu, template library, child rows, iOS 27 Safari and Maps) and two expired date fixtures ([iOS #238](https://github.com/dbakp/TaskFold-iOS/pull/238), [#241](https://github.com/dbakp/TaskFold-iOS/pull/241), [#244](https://github.com/dbakp/TaskFold-iOS/pull/244), [#246](https://github.com/dbakp/TaskFold-iOS/pull/246), [#250](https://github.com/dbakp/TaskFold-iOS/pull/250), [#251](https://github.com/dbakp/TaskFold-iOS/pull/251), [#255](https://github.com/dbakp/TaskFold-iOS/pull/255), [#257](https://github.com/dbakp/TaskFold-iOS/pull/257), [#258](https://github.com/dbakp/TaskFold-iOS/pull/258)).
+- [ ] Not proven: importing the recovery file through the Files picker (the Simulator never opens the app's folder; the export is proven), and the cold widget completion on the reserved widget host.
+- [ ] Owner: two stale test apps on the shared Simulator (`com.dbakp.taskfold.finalflow`, `.signinpreview`) claim `taskfold://` and break deep-link tests there; removing them deletes their demo data.
+- [ ] Next: the last team-host failures (template library headings, rich workflow and source selection) after the child-row cutover.
 
 ### Mac first run (design review mac-r2, 19 November 2026)
 - [x] **PR 1, first-run fixes** ([Mac #199](https://github.com/dbakp/TasskFold-MacOS/pull/199), [iOS #211](https://github.com/dbakp/TaskFold-iOS/pull/211)):
@@ -228,7 +244,7 @@ I'd finish the subtask migration, because it protects data. The rest should ship
   - [x] Google is gated on `Backend.authProviders()` (cached 24 hours; offline leaves it enabled).
   - [x] Local mode: "Not synced / Sign in" card (Mac sidebar, iOS Browse and Settings), ⌘⇧L, "Close Local Workspace" instead of the red "Leave", and an offer to bring local tasks into the account (`LocalWorkspaceTransfer`).
   - [x] The always-on "Synced" label is gone. A dot on the account button appears only for a sync problem, explained in its menu or Settings (`SyncIssue`, `NWPathMonitor`, no polling).
-  - [ ] Owner: the hosted password-reset email template must include `{{ .Token }}` for the code flow; until then the emailed link is the fallback. Turning on Google in hosted Supabase is also the owner's call.
+  - [x] Hosted auth uses 6-digit codes and the recovery template includes `{{ .Token }}`; Google is enabled in hosted Supabase (20 November).
 - [x] **PR 3, starter-project onboarding** (branch `starter-onboarding` in both repos; OA-11, OA-14 and the onboarding redesign):
   - [x] After the first sign-in (or choosing local mode): a skippable "Set up your day" sheet (working hours and where the app opens), then one welcome card with "Show me", replacing the five-page tour.
   - [x] The starter project "Get to know Taskfold" (the app's Blue) has six real tasks that tick themselves off: add a task with a date or priority in Quick Add, drag the dated task to tomorrow, add a subtask, set working hours, connect a calendar, and open the account on the other platform. A progress card, a sidebar or Browse pill and an Undo toast show it; Help ▸ Show Starter Project (Mac) and Settings ▸ Show Starter Project (iPhone) bring it back.
@@ -269,8 +285,8 @@ I'd finish the subtask migration, because it protects data. The rest should ship
 4. **Start point:** Phase 0, then Phase 1 in order?
 5. **Security before launch (security review, 13 November 2026):**
    - Turn on email confirmation with your own SMTP. Auto-confirm lets someone sign up with another person's address and accept invitations sent to it.
-   - The two hosted invitation-email functions have no source in either repo and send unverified body content; bring them into the repo or replace them.
-   - Drop the public listing policy on profile pictures.
+   - `send-invitation-email` now has source in the repo (Lettermint, with server-side claims; migration `20261120100000` applied) but the hosted copy is still the old one until `LETTERMINT_API_TOKEN` is set and it is redeployed. `send-invitation-response-email` still has no source: delete it or bring it in (your call).
+   - ~~Drop the public listing policy on profile pictures.~~ Done (server hardening, confirmed 21 November).
    - Confirm the due-task check secret is at least 32 characters.
-   - Deploy the server hardening ([iOS #158](https://github.com/dbakp/TaskFold-iOS/pull/158)) after rotating `CRON_SECRET`.
+   - ~~Deploy the server hardening~~ Deployed 13–14 November; rotating `CRON_SECRET` to 32+ characters is still yours.
    - Optional: scrub your email, user ID and raw build logs from the public Mac repo (needs a history rewrite).
