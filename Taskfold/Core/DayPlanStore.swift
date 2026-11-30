@@ -28,7 +28,7 @@ extension Store {
     func shutdownTasks() -> [Record] {
         DayPlan.openForShutdown(activeTasks, plannedIDs: dayPlanState.plannedIDs, day: calendarContext.today)
     }
-    func completedTodayRoots(now: Date = Date()) -> Int { DayPlan.completedCount(activeTasks, on: now) }
+    func completedTodayRoots(now: Date = Date()) -> Int { completedActiveCount(on: now) }
 
     @discardableResult
     func setEstimate(_ task: Record, minutes: Int) -> Bool {

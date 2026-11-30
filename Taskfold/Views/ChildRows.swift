@@ -86,8 +86,8 @@ extension Workspace {
 
     func canIndent(_ id: String) -> Bool {
         guard TaskTree.rowsEnabled, let task = taskRecord(id), !task.completed else { return false }
-        let tree = TaskTree(store.tasks)
-        if let parent = tree.parentID(of: id) { return tree.childIDs(of: parent).first.map { TaskTree.key($0) != TaskTree.key(id) } ?? false }
+        // The store's cached tree is the same TaskTree over `store.tasks`; building a new one here cost a full pass per inspector render.
+        if let parent = store.parent(of: id) { return store.children(of: parent.id).first.map { TaskTree.key($0.id) != TaskTree.key(id) } ?? false }
         return previousRoot(of: task) != nil
     }
     func canOutdent(_ id: String) -> Bool { TaskTree.rowsEnabled && store.parent(of: id) != nil }

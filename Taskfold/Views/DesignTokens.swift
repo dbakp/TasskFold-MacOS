@@ -166,9 +166,12 @@ struct QuietNativeSelection: NSViewRepresentable {
                 var node: NSView? = self.superview
                 while let current = node {
                     if let table = Self.table(in: current, containing: centre) {
-                        table.selectionHighlightStyle = .none
+                        // Assign only on change: each assignment makes AppKit redisplay every row, and this runs on every list update.
+                        if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
                         // No hairlines (design review mac-r1): groups are separated by space, so headers don't float with a rule.
-                        table.floatsGroupRows = false; table.gridStyleMask = []; table.intercellSpacing = NSSize(width: 0, height: 0)
+                        if table.floatsGroupRows { table.floatsGroupRows = false }
+                        if !table.gridStyleMask.isEmpty { table.gridStyleMask = [] }
+                        if table.intercellSpacing != .zero { table.intercellSpacing = .zero }
                         return
                     }
                     node = current.superview

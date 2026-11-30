@@ -15,6 +15,22 @@ struct EmptyStateAppear: ViewModifier {
     }
 }
 
+/// Reads whether one row is selected. With the read here rather than in the row, a click re-renders only the
+/// rows whose selected state changed; every other row's content is reused.
+struct RowSelectionReader<Content: View>: View {
+    @Environment(Workspace.self) private var workspace
+    let id: String
+    @ViewBuilder let content: (Bool) -> Content
+    var body: some View { content(workspace.selection.contains(id)) }
+}
+
+/// Runs an action when the selection changes without making the enclosing list body depend on the selection.
+struct SelectionChangeWatcher: View {
+    @Environment(Workspace.self) private var workspace
+    let action: () -> Void
+    var body: some View { Color.clear.onChange(of: workspace.selection) { _, _ in action() } }
+}
+
 /// The ids shown on the previous render, so a lingering row can be put back where it was.
 final class RowOrderMemory { var ids: [String] = [] }
 
@@ -432,7 +448,7 @@ struct TaskListView: View {
         .onChange(of: workspace.section.key) { _, _ in configureRowSwipes() }
         .onChange(of: preferenceKey) { _, _ in configureRowSwipes() }
         .onChange(of: workspace.search) { _, _ in rowSwipe.cancel() }
-        .onChange(of: workspace.selection) { _, _ in rowSwipe.cancel() }
+        .background(SelectionChangeWatcher { rowSwipe.cancel() })
         .onChange(of: workspace.drag.active) { _, _ in rowSwipe.cancel() }
         .sheet(isPresented: $multiLinePresented) { MultiLineCaptureView(text: workspace.quickAdd, project: captureDraft.string("project_id"), section: captureDraft.string("section_id"), defaults: captureDraft.fields, onSaved: { workspace.quickAdd = "" }) }
         .sheet(isPresented: $quickAddVisible) {
@@ -707,11 +723,14 @@ struct TaskListView: View {
     /// The selection tag must sit on the outermost row view, after any drag wrapper, or clicks cannot select.
     private func row(_ task: Record) -> some View {
         let intent = rowGestureIntent(task)
-        return MacSwipeRow(controller: rowSwipe, completed: task.completed, canComplete: TaskKind.mayComplete(task), selected: workspace.selection.contains(task.id), prepare: {
-            guard let intent else { return nil }
-            return { command in performRowGesture(command, intent: intent) }
-        }) { TaskRowView(task: task, compactDate: dated).modifier(SomedayMute(task: task)).modifier(FoldAway(active: workspace.lingering[task.id] != nil, towardRing: scope == .today, id: task.id,
+        // The reader, not the row content, depends on the selection: a row whose selected state did not change keeps its rendered content.
+        return RowSelectionReader(id: task.id) { selected in
+            MacSwipeRow(controller: rowSwipe, completed: task.completed, canComplete: TaskKind.mayComplete(task), selected: selected, prepare: {
+                guard let intent else { return nil }
+                return { command in performRowGesture(command, intent: intent) }
+            }) { TaskRowView(task: task, compactDate: dated, selected: selected).equatable().modifier(SomedayMute(task: task)).modifier(FoldAway(active: workspace.lingering[task.id] != nil, towardRing: scope == .today, id: task.id,
                                                                                                                        hue: DS.Palette.project(store.record("projects", id: task.string("project_id"))))) }
+        }
         .remoteChangeHighlight(task.id)
         .background(ListScrollRowMarker(id: task.id, handle: nativeList)).id(task.id).listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 0, leading: DS.Space.s, bottom: 0, trailing: DS.Space.s))
@@ -731,11 +750,11 @@ struct TaskListView: View {
     }
     private func rowGestureIntent(_ task: Record) -> RowGestureIntent? {
         let rootID = task.id
-        guard let root = store.activeTasks.first(where: { $0.id == rootID }) else { return nil }
+        guard let root = store.activeTask(rootID) else { return nil }
         return RowGestureIntent(task: task, root: root, workspace: WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration))
     }
     private func performRowGesture(_ command: RowGestureCommand, intent: RowGestureIntent) {
-        let root = store.activeTasks.first { $0.id == intent.root.id }
+        let root = store.activeTask(intent.root.id)
         let current = workspace.hierarchyPresentation ? try? store.selectionRecord(intent.task.id) : workspace.taskRecord(intent.task.id)
         guard store.signedIn, workspace.section.key == preferenceKey, !workspace.drag.active, workspace.selection.count <= 1,
               intent.matches(current, root: root, account: store.userID, generation: store.workspaceGeneration) else { return }
