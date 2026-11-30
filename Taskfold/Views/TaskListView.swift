@@ -397,8 +397,11 @@ struct TaskListView: View {
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
             .listRowSeparator(.hidden)
-            // Rows set their own 32 pt minimum; the drop strip after each group is only a few points tall at rest.
-            .environment(\.defaultMinListRowHeight, 1)
+            // Rows set their own 32 pt minimum; the drop strip after each group is 10 pt tall at rest. The table also
+            // uses this as its row-height estimate before measuring: at 1 pt it realized and measured every row of
+            // the list (all 465 of Today in the 2,000-task fixture) to fill one screen, which made each section
+            // switch take seconds. 10 pt keeps every row's height unchanged (no row is shorter) and realizes ~70.
+            .environment(\.defaultMinListRowHeight, 10)
             .scrollContentBackground(.hidden)
             .background(QuietNativeSelection())
             .frame(maxWidth: DS.Size.contentMaxWidth).frame(maxWidth: .infinity)

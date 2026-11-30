@@ -880,6 +880,15 @@ private struct InspectorPresentation: ViewModifier {
                     .id(inspectorSelection)
                     .inspectorColumnWidth(min: 270, ideal: 310, max: 460)
             }
+            // The column opens and closes without the slide. While it animated, AppKit kept the task table in a live
+            // resize; a section switch in that window dismantled the List mid-resize, AppKit then configured rows of a
+            // list SwiftUI had already torn down, and the app crashed ("No Observable object of type Store found", or
+            // a ViewListTree assertion). 250 rapid switches with selections crashed within 2 before; none crash now.
+            // Only the update that shows or hides the column is affected; other animations are unchanged.
+            .transaction(value: inspectorVisible) { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
     }
 }
 

@@ -152,41 +152,73 @@ enum DS {
 /// `DS.Palette.selectionFill` and keep primary text colour. Attach as a `.background` of the List.
 struct QuietNativeSelection: NSViewRepresentable {
     func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ view: Probe, context: Context) { view.apply() }
+    func updateNSView(_ view: Probe, context: Context) { view.listUpdated() }
     final class Probe: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); apply() }
-        // Only the table that this background sits behind is quieted: its scroll
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); listUpdated() }
+        /// SwiftUI gives a new list's table the standard highlight style. Restyled afterwards, on the next SwiftUI
+        /// update about 0.35 s after the list appeared, the table reloaded every row and the quiet style's narrower
+        /// insets moved all of the content 8 pt to the left. The table is now restyled in the layout pass that
+        /// places it (and again before drawing, as a backstop), so no frame shows the standard style.
+        func listUpdated() {
+            needsDisplay = true; attempts = 0
+            DispatchQueue.main.async { [weak self] in self?.quiet() }  // fallback for a table that never draws behind this view
+            // A new table is created and laid out without this view being updated. Restyle it on its first frame
+            // change, in the layout pass that places it, so no frame is ever shown with the standard style.
+            if tableWatch == nil {
+                tableWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: nil, queue: nil) { [weak self] note in
+                    guard note.object is NSTableView else { return }
+                    MainActor.assumeIsolated { self?.quiet() }
+                }
+            }
+            watchGeneration += 1
+            let generation = watchGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, self.watchGeneration == generation, let watch = self.tableWatch else { return }
+                NotificationCenter.default.removeObserver(watch); self.tableWatch = nil
+            }
+        }
+        private var tableWatch: NSObjectProtocol?
+        private var watchGeneration = 0
+        deinit { if let tableWatch { NotificationCenter.default.removeObserver(tableWatch) } }
+        override func layout() { super.layout(); needsDisplay = true }
+        override func viewWillDraw() {
+            super.viewWillDraw()
+            // The table can be created after this view first draws; keep asking for a few frames until it exists.
+            if !quiet(), attempts < 30 { attempts += 1; DispatchQueue.main.async { [weak self] in self?.needsDisplay = true } }
+        }
+        override func draw(_ dirtyRect: NSRect) {}
+        private var attempts = 0
+        // Only a table that this background sits behind is quieted: its scroll
         // view must contain the probe's centre in window coordinates. Walking up
         // and taking the first table found could otherwise reach the sidebar.
-        func apply() {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.window != nil else { return }
-                let centre = self.convert(NSPoint(x: self.bounds.midX, y: self.bounds.midY), to: nil)
-                var node: NSView? = self.superview
-                while let current = node {
-                    if let table = Self.table(in: current, containing: centre) {
-                        // Assign only on change: each assignment makes AppKit redisplay every row, and this runs on every list update.
+        @discardableResult private func quiet() -> Bool {
+            guard window != nil, bounds.width > 0, bounds.height > 0 else { return false }
+            let centre = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
+            var node: NSView? = superview
+            while let current = node {
+                let found = Self.tables(in: current, containing: centre)
+                if !found.isEmpty {
+                    for table in found {
+                        // Assign only on change: each assignment makes AppKit reload every row.
                         if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
                         // No hairlines (design review mac-r1): groups are separated by space, so headers don't float with a rule.
                         if table.floatsGroupRows { table.floatsGroupRows = false }
                         if !table.gridStyleMask.isEmpty { table.gridStyleMask = [] }
                         if table.intercellSpacing != .zero { table.intercellSpacing = .zero }
-                        return
                     }
-                    node = current.superview
+                    return true
                 }
+                node = current.superview
             }
+            return false
         }
-        private static func table(in view: NSView, containing point: NSPoint) -> NSTableView? {
+        private static func tables(in view: NSView, containing point: NSPoint) -> [NSTableView] {
             if let table = view as? NSTableView {
                 let host: NSView = table.enclosingScrollView ?? table
-                return host.convert(host.bounds, to: nil).contains(point) ? table : nil
+                return host.convert(host.bounds, to: nil).contains(point) ? [table] : []
             }
-            for sub in view.subviews {
-                if let found = table(in: sub, containing: point) { return found }
-            }
-            return nil
+            return view.subviews.flatMap { tables(in: $0, containing: point) }
         }
     }
 }
