@@ -1500,7 +1500,37 @@ final class Store {
         _ = taskRevision
         return taskCache.productiveReading(excluding: projectCatalog.archivedIDs)
     }
-    var activeTasks: [Record] { let archived = projectCatalog.archivedIDs; return tasks.filter { !archived.contains($0.string("project_id")) } }
+    /// Tasks outside archived projects. Rows and list chrome read this many times per render, so the
+    /// filtered array and an id index are kept until the task source or the archived set changes.
+    var activeTasks: [Record] { activeTaskRead().rows }
+    /// The first active task with this id, as `activeTasks.first { $0.id == id }` would find it.
+    func activeTask(_ id: String) -> Record? {
+        let read = activeTaskRead()
+        return read.index[id].map { read.rows[$0] }
+    }
+    private func activeTaskRead() -> ActiveTaskRead {
+        let archived = projectCatalog.archivedIDs, all = tasks, revision = taskRevision
+        if let memo = activeTaskMemo, memo.revision == revision, memo.archived == archived { return memo }
+        let rows = all.filter { !archived.contains($0.string("project_id")) }
+        var index: [String: Int] = [:]; index.reserveCapacity(rows.count)
+        for (offset, row) in rows.enumerated() where index[row.id] == nil { index[row.id] = offset }
+        let memo = ActiveTaskRead(revision: revision, archived: archived, rows: rows, index: index)
+        activeTaskMemo = memo
+        return memo
+    }
+    private struct ActiveTaskRead { let revision: Int; let archived: Set<String>; let rows: [Record]; let index: [String: Int] }
+    @ObservationIgnored private var activeTaskMemo: ActiveTaskRead?
+    /// Active tasks completed during the calendar day containing `day`. The Today hero asks on every render;
+    /// the count is kept until the task source, the archived projects or the day changes.
+    func completedActiveCount(on day: Date, calendar: Calendar = .current) -> Int {
+        let read = activeTaskRead()
+        guard let bounds = calendar.dateInterval(of: .day, for: day) else { return 0 }
+        if let memo = completedCountMemo, memo.revision == read.revision, memo.archived == read.archived, memo.day == bounds { return memo.count }
+        let count = DayPlan.completedCount(read.rows, on: day, calendar: calendar)
+        completedCountMemo = (read.revision, read.archived, bounds, count)
+        return count
+    }
+    @ObservationIgnored private var completedCountMemo: (revision: Int, archived: Set<String>, day: DateInterval, count: Int)?
     var workflowTemplates: [Record] { rows(WorkflowTemplate.table).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
     var labels: [Record] { rows("labels").sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
     func quickEntryContext(project: String = "") -> QuickEntryContext {

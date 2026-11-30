@@ -438,8 +438,10 @@ enum DayPlan {
     /// Root tasks completed on `day`, from their completion stamps.
     static func completedCount(_ tasks: [Record], on day: Date, calendar: Calendar = .current) -> Int {
         guard let bounds = calendar.dateInterval(of: .day, for: day) else { return 0 }
+        // One parser pair for the whole count: a formatter per completed task made the Today hero slow on large lists.
+        var instants = TaskPlanning.InstantRead()
         return tasks.filter { task in
-            guard task.completed, LegacySubtaskReference.path(task.id) == nil, let at = TaskPlanning.instant(task.string("completed_at")) else { return false }
+            guard task.completed, LegacySubtaskReference.path(task.id) == nil, let at = instants.instant(task.string("completed_at")) else { return false }
             return at >= bounds.start && at < bounds.end
         }.count
     }

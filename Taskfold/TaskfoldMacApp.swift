@@ -47,7 +47,11 @@ struct TaskfoldMacApp: App {
         // UI-test hosts get no menu bar item, so a fixture run never leaves one behind.
         if ProcessInfo.processInfo.arguments.contains("--uitesting") { return .constant(false) }
         #endif
-        return $showInMenuBar
+        // MenuBarExtra writes this back on scene updates (every click in the list), even unchanged. Each write posted a defaults
+        // change that re-rendered every view holding a stored preference (every task row among them), so a
+        // click in the list cost a full window re-render. Only an actual change is written.
+        let stored = $showInMenuBar
+        return Binding(get: { stored.wrappedValue }, set: { if stored.wrappedValue != $0 { stored.wrappedValue = $0 } })
     }
 
     @ViewBuilder private var mainContent: some View {

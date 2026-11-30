@@ -8,13 +8,15 @@ import Foundation
 /// and `validate` allow at most `maximumAncestors` ancestors, counting the whole moved subtree.
 struct TaskTree: Sendable {
     /// Info.plist `TaskfoldChildRowsEnabled`. Absent means off, and then nothing here changes existing behaviour.
-    static var rowsEnabled: Bool {
+    /// Read once: both inputs are fixed for the process, and rows ask on every render (a localized
+    /// Info.plist lookup each time was a measurable share of list and inspector updates).
+    static let rowsEnabled: Bool = {
         #if DEBUG
         // UI tests: the fixture forces rows on.
         if ProcessInfo.processInfo.arguments.contains("--child-rows-fixture") { return true }
         #endif
         return Bundle.main.object(forInfoDictionaryKey: "TaskfoldChildRowsEnabled") as? Bool == true
-    }
+    }()
     static let maximumAncestors = 10
     /// A gap between two neighbouring `child_order` values below this triggers a renumbering.
     static let renumberGap = 1e-6

@@ -42,7 +42,15 @@ extension EnvironmentValues {
 }
 
 /// One task in the content list: check control, title, metadata, and a hover-revealed action.
-struct TaskRowView: View {
+/// Equatable on its inputs: a list re-render (a click, a hover elsewhere) skips every row whose record and
+/// presentation are unchanged. What the row reads from the store, workspace and environment still updates it.
+struct TaskRowView: View, Equatable {
+    nonisolated static func == (lhs: TaskRowView, rhs: TaskRowView) -> Bool {
+        lhs.task == rhs.task && lhs.compactDate == rhs.compactDate && lhs.inInspector == rhs.inInspector && lhs.selected == rhs.selected
+            && lhs.renderMinute == rhs.renderMinute
+    }
+    /// Date labels and overdue state read the clock. A list re-render in a later minute still refreshes every row.
+    private let renderMinute = Int(Date().timeIntervalSince1970 / 60)
     @Environment(Store.self) private var store
     @Environment(Workspace.self) private var workspace
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -54,6 +62,9 @@ struct TaskRowView: View {
     var compactDate = false
     /// Child rows: the row inside the inspector's Subtasks section (no indent, disclosure, parent line or hover actions).
     var inInspector = false
+    /// Supplied by lists that already read the selection, so the row itself does not observe it and
+    /// unselected rows are not re-rendered on every click.
+    var selected: Bool? = nil
     @State private var hovering = false
     @State private var checkHover = false
     @Environment(\.taskRowScope) private var rowScope
@@ -65,7 +76,7 @@ struct TaskRowView: View {
     @Environment(\.taskListFocused) private var listFocused
     // Selection is a soft accent wash (DS.Palette.selectionFill), so selected rows keep primary text colour in every window state.
     private var selectedForeground: Color { DS.Palette.textPrimary }
-    private var isSelected: Bool { workspace.selection.contains(task.id) }
+    private var isSelected: Bool { selected ?? workspace.selection.contains(task.id) }
     private var checked: Bool { task.completed || workspace.isLingering(task.id) }
     /// Just checked: the title fades to the tertiary colour while the row lingers.
     private var lingeringDone: Bool { workspace.isLingering(task.id) }

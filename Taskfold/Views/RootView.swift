@@ -862,6 +862,27 @@ struct ToolbarSearch: ViewModifier {
     }
 }
 
+/// The task inspector beside the detail column. Reading the selection here rather than in WorkspaceView
+/// means choosing a task no longer re-renders the split view, its sidebar and its detail column.
+private struct InspectorPresentation: ViewModifier {
+    @Environment(Workspace.self) private var workspace
+    func body(content: Content) -> some View {
+        // Read during body evaluation so selection invalidates the inspector's
+        // presentation. A read only inside Binding.get can leave it stale.
+        let inspectorVisible = workspace.inspectorVisible
+        let inspectorSelection = workspace.actionSelection
+        content
+            .inspector(isPresented: Binding(get: { inspectorVisible }, set: { shown in
+                // Automatic hiding for an empty selection is not a user preference change.
+                if !workspace.actionSelection.isEmpty { workspace.inspectorShown = shown }
+            })) {
+                TaskInspector()
+                    .id(inspectorSelection)
+                    .inspectorColumnWidth(min: 270, ideal: 310, max: 460)
+            }
+    }
+}
+
 struct WorkspaceView: View {
     @Environment(Store.self) private var store
     @Environment(Workspace.self) private var workspace
@@ -869,10 +890,6 @@ struct WorkspaceView: View {
     @State private var printCommand = TaskPrintCommand()
     var body: some View {
         @Bindable var workspace = workspace
-        // Read during body evaluation so selection invalidates the inspector's
-        // presentation. A read only inside Binding.get can leave it stale.
-        let inspectorVisible = workspace.inspectorVisible
-        let inspectorSelection = workspace.actionSelection
         GeometryReader { window in
             NavigationSplitView(columnVisibility: $columns) {
                 SidebarView()
@@ -894,14 +911,7 @@ struct WorkspaceView: View {
                 .id(workspace.section)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .inspector(isPresented: Binding(get: { inspectorVisible }, set: { shown in
-                    // Automatic hiding for an empty selection is not a user preference change.
-                    if !workspace.actionSelection.isEmpty { workspace.inspectorShown = shown }
-                })) {
-                    TaskInspector()
-                        .id(inspectorSelection)
-                        .inspectorColumnWidth(min: 270, ideal: 310, max: 460)
-                }
+                .modifier(InspectorPresentation())
             }
             .navigationSplitViewStyle(.prominentDetail)
             .navigationTitle(workspace.navigationTitle)
