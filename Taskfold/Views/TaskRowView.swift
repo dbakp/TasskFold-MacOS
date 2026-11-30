@@ -373,19 +373,26 @@ struct TaskRowView: View, Equatable {
         return text.isEmpty ? nil : text
     }
     @ViewBuilder private func metadata(wrapping: Bool, planning: TaskRowPlanningRead) -> some View {
-        if let text = dateText(planning) {
-            Button { choosingDate = true } label: {
-                // Ink, except overdue (crimson). Times are semibold and tabular.
-                // Rows: tabular, regular weight, secondary ink, crimson only when overdue.
-                Text(text).monospacedDigit()
-                    .fontWeight(!listRow && (dateRole(planning) == .overdue || !planning.clock.isEmpty) ? .semibold : .regular)
-                    .accessibilityIdentifier("plannedDate-" + task.id)
-                    .foregroundStyle(dateRole(planning) == .overdue ? DS.Palette.dateOverdue : listRow ? DS.Palette.textSecondary : isSelected ? selectedForeground : dateColor(planning))
-            }
-            .buttonStyle(.borderless)
-            .help("Change date")
-            .accessibilityIdentifier("date-\(task.id)")
+        // List rows keep the date as the last item, so dates line up at the trailing edge in one column whether
+        // or not a row also shows subtask, comment or other counts (those sit before the date).
+        if !listRow, let text = dateText(planning) { dateButton(text, planning: planning) }
+        otherMetadata(wrapping: wrapping, planning: planning)
+        if listRow, let text = dateText(planning) { dateButton(text, planning: planning) }
+    }
+    private func dateButton(_ text: String, planning: TaskRowPlanningRead) -> some View {
+        Button { choosingDate = true } label: {
+            // Ink, except overdue (crimson). Times are semibold and tabular.
+            // Rows: tabular, regular weight, secondary ink, crimson only when overdue.
+            Text(text).monospacedDigit()
+                .fontWeight(!listRow && (dateRole(planning) == .overdue || !planning.clock.isEmpty) ? .semibold : .regular)
+                .accessibilityIdentifier("plannedDate-" + task.id)
+                .foregroundStyle(dateRole(planning) == .overdue ? DS.Palette.dateOverdue : listRow ? DS.Palette.textSecondary : isSelected ? selectedForeground : dateColor(planning))
         }
+        .buttonStyle(.borderless)
+        .help("Change date")
+        .accessibilityIdentifier("date-\(task.id)")
+    }
+    @ViewBuilder private func otherMetadata(wrapping: Bool, planning: TaskRowPlanningRead) -> some View {
         if let project = cardProject {
             HStack(spacing: DS.Space.xs) {
                 ProjectPebble(hue: DS.Palette.project(project), size: 8)
