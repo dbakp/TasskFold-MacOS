@@ -1816,7 +1816,8 @@ final class Store {
         original["subtasks"] = .array([.object(["title": .string("Keep this child"), "completed": .bool(true), "opaque": .bool(true)])])
         var other = Record.task(user: userID, project: "")
         other["id"] = .string("da850000-0000-4000-8000-000000000003"); other["title"] = .string("Keep completed work"); other["completed"] = .bool(true)
-        snapshot = Snapshot(tables: ["tasks": [original, other], "projects": []]); migrateOrganization(); try persist()
+        // Normalize like a cold load (legacy JSON subtask to a row, then organization) so the baseline is what load() keeps.
+        snapshot = Snapshot(tables: ["tasks": [original, other], "projects": []]); convertLocalChildRows(); migrateOrganization(); try persist()
     }
     #endif
     private func invalidateStartupPublication(privacy: Bool = false) {
