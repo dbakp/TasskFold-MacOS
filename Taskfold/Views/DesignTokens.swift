@@ -151,9 +151,12 @@ enum DS {
 /// Stops AppKit painting its own accent/grey selection behind task rows, so the row can draw
 /// `DS.Palette.selectionFill` and keep primary text colour. Attach as a `.background` of the List.
 struct QuietNativeSelection: NSViewRepresentable {
-    func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ view: Probe, context: Context) { view.listUpdated() }
+    /// The table's row-height estimate, used only before a row is measured (see `TaskListView`). Nil keeps SwiftUI's.
+    var estimatedRowHeight: CGFloat? = nil
+    func makeNSView(context: Context) -> Probe { let probe = Probe(); probe.estimatedRowHeight = estimatedRowHeight; return probe }
+    func updateNSView(_ view: Probe, context: Context) { view.estimatedRowHeight = estimatedRowHeight; view.listUpdated() }
     final class Probe: NSView {
+        var estimatedRowHeight: CGFloat?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); listUpdated() }
         /// SwiftUI gives a new list's table the standard highlight style. Restyled afterwards, on the next SwiftUI
@@ -206,6 +209,7 @@ struct QuietNativeSelection: NSViewRepresentable {
                         if table.floatsGroupRows { table.floatsGroupRows = false }
                         if !table.gridStyleMask.isEmpty { table.gridStyleMask = [] }
                         if table.intercellSpacing != .zero { table.intercellSpacing = .zero }
+                        if let estimatedRowHeight, table.usesAutomaticRowHeights, table.rowHeight != estimatedRowHeight { table.rowHeight = estimatedRowHeight }
                     }
                     return true
                 }

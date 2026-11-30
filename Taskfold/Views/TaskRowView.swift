@@ -126,16 +126,17 @@ struct TaskRowView: View, Equatable {
                     .foregroundStyle(isSelected ? selectedForeground : DS.Palette.textSecondary).frame(width: DS.Space.xxl, height: DS.Space.xxl)
                     .accessibilityLabel(TaskKind(task) == .heading ? "Heading, stays open" : "Task type unavailable")
             }
+            if listRow {
+                // The project is a 7 pt dot before the title (name on hover and in the inspector), not a trailing column.
+                // It sits outside the text column, so the note and parent lines start at the title's leading edge.
+                if let project = rowProject {
+                    Circle().fill(DS.Palette.project(project).color).frame(width: 7, height: 7)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                        .help(project.name).accessibilityHidden(true)
+                } else if rowScopeMixesProjects { Color.clear.frame(width: 7, height: 1).accessibilityHidden(true) }
+            }
             VStack(alignment: .leading, spacing: listRow ? DS.Space.xxs : DS.Space.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
-                if listRow {
-                    // The project is a 7 pt dot before the title (name on hover and in the inspector), not a trailing column.
-                    if let project = rowProject {
-                        Circle().fill(DS.Palette.project(project).color).frame(width: 7, height: 7)
-                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                            .help(project.name).accessibilityHidden(true)
-                    } else if rowScopeMixesProjects { Color.clear.frame(width: 7, height: 1).accessibilityHidden(true) }
-                }
                 if titleLinks.matches.isEmpty {
                     Text(task.title.isEmpty ? "Untitled task" : task.title)
                         .font(DS.Font.taskTitle)
@@ -307,7 +308,10 @@ struct TaskRowView: View, Equatable {
         guard rowScopeMixesProjects else { return nil }
         return store.record("projects", id: task.string("project_id"))
     }
-    private var rowScopeMixesProjects: Bool { if case .project = rowScope { return false }; return true }
+    /// Inbox holds only tasks without a project, so it reserves no dot slot either.
+    private var rowScopeMixesProjects: Bool {
+        switch rowScope { case .project?, .inbox?: return false; default: return true }
+    }
     /// The project shows at the trailing edge only in lists that mix projects.
     private var trailingProject: Record? {
         if card != nil { return nil }

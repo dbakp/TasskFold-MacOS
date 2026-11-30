@@ -24,6 +24,13 @@ struct RowSelectionReader<Content: View>: View {
     var body: some View { content(workspace.selection.contains(id)) }
 }
 
+/// A list row whose content is built only when SwiftUI evaluates the row itself, not when it builds the list's
+/// row values (which it does for every row of the list, shown or not). Row traits (tag, insets) stay outside.
+struct LazyListRow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
 /// Runs an action when the selection changes without making the enclosing list body depend on the selection.
 struct SelectionChangeWatcher: View {
     @Environment(Workspace.self) private var workspace
@@ -33,6 +40,20 @@ struct SelectionChangeWatcher: View {
 
 /// The ids shown on the previous render, so a lingering row can be put back where it was.
 final class RowOrderMemory { var ids: [String] = [] }
+
+/// Rows, groups and ids derived from the store, kept only while one body evaluation runs. The body reads each of
+/// them several times (and several derive from the others); outside a body pass every read computes afresh.
+final class ListDerivedCache {
+    private var values: [String: Any] = [:]
+    private var depth = 0
+    func begin() { if depth == 0 { values.removeAll(keepingCapacity: true) }; depth += 1 }
+    func end() { depth -= 1; if depth == 0 { values.removeAll(keepingCapacity: true) } }
+    func value<T>(_ key: String, _ make: () -> T) -> T {
+        guard depth > 0 else { return make() }
+        if let cached = values[key] as? T { return cached }
+        let made = make(); values[key] = made; return made
+    }
+}
 
 struct TaskListView: View {
     @Environment(Store.self) private var store
@@ -83,6 +104,7 @@ struct TaskListView: View {
     @State private var nativeList = ListNativeHandle()
     @State private var rowSwipe = MacRowSwipeController()
     @State private var orderMemory = RowOrderMemory()
+    @State private var derived = ListDerivedCache()
     @AppStorage("mac.rowGesture.leading") private var leadingGesture = "complete"
     @AppStorage("mac.rowGesture.trailing") private var trailingGesture = "tomorrow"
     @AppStorage("mac.rowGesture.fullSwipe") private var fullSwipe = false
@@ -110,7 +132,8 @@ struct TaskListView: View {
     private var projectID: String { if case .project(let id) = scope { return id }; return "" }
     private var overdueKey: String { "overdue:" + preferenceKey }
     /// Child rows: in a project or Inbox list that nests, a row whose parent is also in the list shows under that parent only.
-    private var nestedChildIDs: Set<String> {
+    private var nestedChildIDs: Set<String> { derived.value("nestedChildIDs") { computedNestedChildIDs } }
+    private var computedNestedChildIDs: Set<String> {
         guard workspace.nestedRowsList else { return [] }
         let present = Set(filtered.map { TaskTree.key($0.id) })
         return Set(filtered.filter { TaskTree.parentKey(of: $0).map(present.contains) == true && store.parent(of: $0.id) != nil }.map(\.id))
@@ -119,7 +142,8 @@ struct TaskListView: View {
         let hidden = nestedChildIDs
         return hidden.isEmpty ? rows : rows.filter { !hidden.contains($0.id) }
     }
-    private var overdueTasks: [Record] {
+    private var overdueTasks: [Record] { derived.value("overdueTasks") { computedOverdueTasks } }
+    private var computedOverdueTasks: [Record] {
         if case .saved = scope { return [] }
         let today = Dates.day(Date()); var planningRead = TaskPlannedDayRead()
         let nestedChildren = nestedChildIDs
@@ -129,7 +153,8 @@ struct TaskListView: View {
             return !day.isEmpty && day < today
         }, day: overdueKey)
     }
-    private var regularTasks: [Record] {
+    private var regularTasks: [Record] { derived.value("regularTasks") { computedRegularTasks } }
+    private var computedRegularTasks: [Record] {
         let overdueIDs = Set(overdueTasks.map(\.id))
         return filtered.filter { !overdueIDs.contains($0.id) }
     }
@@ -146,7 +171,8 @@ struct TaskListView: View {
     private var manualOrder: Bool { sortBy == "manual" || sortBy == "priority" }
     /// Rows that were just checked keep their place for a beat. Their pre-completion record is put back where it
     /// was (the order seen on the previous render) while the store already holds the completed or advanced record.
-    private var filtered: [Record] {
+    private var filtered: [Record] { derived.value("filtered") { computedFiltered } }
+    private var computedFiltered: [Record] {
         let base = unlingeredRows
         let pending = workspace.activeLingering(scopeKey: preferenceKey)
         guard !pending.isEmpty else { return base }
@@ -177,7 +203,8 @@ struct TaskListView: View {
         if !projectID.isEmpty { return Workspace.Placement.group(project: projectID, section: section ?? "") }
         return Workspace.Placement.scope(scope)
     }
-    private var dayGroups: [(String, [Record])] {
+    private var dayGroups: [(String, [Record])] { derived.value("dayGroups") { computedDayGroups } }
+    private var computedDayGroups: [(String, [Record])] {
         let now = Date(), calendar = Calendar.current, today = Dates.day(now)
         let read = workspace.section == .assigned ? TaskDayGroupsRead(tasks: filtered, today: today, calendar: calendar) : store.taskDayGroups(taskQuery, today: today, calendar: calendar)
         if scope == .today {
@@ -193,7 +220,8 @@ struct TaskListView: View {
     }
     /// `counted` holds every row of the group when `tasks` shows roots only (child rows nest under their parent), so counts include subtasks.
     private struct Group { var title: String; var key: String; var tasks: [Record]; var counted: [Record]? = nil }
-    private var groups: [Group] {
+    private var groups: [Group] { derived.value("groups") { computedGroups } }
+    private var computedGroups: [Group] {
         if case .saved = scope {
             return store.filterGroups(scope, tasks: filtered, includeCompleted: showCompleted).map { Group(title: $0.name, key: "scope:" + scope.preferenceKey + ":group:" + $0.id, tasks: ordered($0.tasks, day: "scope:" + scope.preferenceKey + ":group:" + $0.id)) }
         }
@@ -284,7 +312,8 @@ struct TaskListView: View {
         captureSection = ""; captureProjectOverride = nil; captureDateOverride = Dates.parse(day)
         quickAddVisible = true
     }
-    private var displayedTaskIDs: [String] {
+    private var displayedTaskIDs: [String] { derived.value("displayedTaskIDs") { computedDisplayedTaskIDs } }
+    private var computedDisplayedTaskIDs: [String] {
         if calendarLayout { return calendarTasks.map(\.id) }
         if boardLayout && (!projectID.isEmpty || !boardColumns.isEmpty) { return boardColumns.filter { !collapsed($0.id) }.flatMap { workspace.visibleTasks($0.tasks).map(\.id) } }
         if dated { return dayGroups.filter { ($0.0 != "Overdue" || !overdueCollapsed) && ($0.0 != Workspace.Placement.evening || !collapsed($0.0)) }.flatMap { workspace.visibleTasks($0.1).map(\.id) } }
@@ -307,9 +336,15 @@ struct TaskListView: View {
         guard case .project(let id) = scope, workspace.search.isEmpty else { return nil }
         return DayPlan.projectWeekRing(store.tasks, project: id, on: Date(), calendar: store.habitCalendar)
     }
-    private var remaining: Int { filtered.filter { TaskKind.mayComplete($0) && !$0.completed && !workspace.completing.contains($0.id) }.count }
+    private var remaining: Int { derived.value("remaining") { computedRemaining } }
+    private var computedRemaining: Int { filtered.filter { TaskKind.mayComplete($0) && !$0.completed && !workspace.completing.contains($0.id) }.count }
 
     var body: some View {
+        // The list's rows, groups and ids are read many times while the body is built; compute each once per pass.
+        derived.begin(); defer { derived.end() }
+        return listBody
+    }
+    @ViewBuilder private var listBody: some View {
         @Bindable var workspace = workspace
         VStack(spacing: 0) {
             // One title line in the content (design review mac-r1); the toolbar no longer repeats it.
@@ -397,13 +432,13 @@ struct TaskListView: View {
             .listStyle(.plain)
             .listSectionSeparator(.hidden)
             .listRowSeparator(.hidden)
-            // Rows set their own 32 pt minimum; the drop strip after each group is 10 pt tall at rest. The table also
-            // uses this as its row-height estimate before measuring: at 1 pt it realized and measured every row of
-            // the list (all 465 of Today in the 2,000-task fixture) to fill one screen, which made each section
-            // switch take seconds. 10 pt keeps every row's height unchanged (no row is shorter) and realizes ~70.
+            // Rows set their own 32 pt minimum; the drop strip after each group is 10 pt tall at rest. SwiftUI also
+            // gives the table this value as its row-height estimate: at 1 pt it realized and measured every row of the
+            // list to fill one screen, at 10 pt about 70. QuietNativeSelection replaces the estimate (not the minimum)
+            // with a typical row's 36 pt, so a switch realizes and measures about 20 rows; measured heights are unchanged.
             .environment(\.defaultMinListRowHeight, 10)
             .scrollContentBackground(.hidden)
-            .background(QuietNativeSelection())
+            .background(QuietNativeSelection(estimatedRowHeight: 36))
             .frame(maxWidth: DS.Size.contentMaxWidth).frame(maxWidth: .infinity)
             .contextMenu(forSelectionType: String.self) { ids in contextMenu(ids) } primaryAction: { ids in
                 if let id = ids.first, ids.count == 1 { workspace.open(id) }
@@ -725,6 +760,11 @@ struct TaskListView: View {
     static let rowInsets = EdgeInsets(top: 0, leading: DS.Space.s, bottom: 0, trailing: DS.Space.s)
     /// The selection tag must sit on the outermost row view, after any drag wrapper, or clicks cannot select.
     private func row(_ task: Record) -> some View {
+        // SwiftUI builds every row's view value when it diffs the list (all 465 rows of Today on each switch); only the
+        // visible rows are ever shown. Wrapping the row keeps that pass cheap: its content is built when the row is.
+        LazyListRow { rowContent(task) }
+    }
+    private func rowContent(_ task: Record) -> some View {
         let intent = rowGestureIntent(task)
         // The reader, not the row content, depends on the selection: a row whose selected state did not change keeps its rendered content.
         return RowSelectionReader(id: task.id) { selected in
@@ -735,8 +775,7 @@ struct TaskListView: View {
                                                                                                                        hue: DS.Palette.project(store.record("projects", id: task.string("project_id"))))) }
         }
         .remoteChangeHighlight(task.id)
-        .background(ListScrollRowMarker(id: task.id, handle: nativeList)).id(task.id).listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 0, leading: DS.Space.s, bottom: 0, trailing: DS.Space.s))
+        .background(ListScrollRowMarker(id: task.id, handle: nativeList))
         .accessibilityActions { if TaskKind.mayComplete(task) { Button(task.completed ? "Reopen" : "Complete") { if let intent { performRowGesture(.complete, intent: intent) } } } }
         .accessibilityAction(named: "Move to tomorrow") { if let intent { performRowGesture(.tomorrow, intent: intent) } }
         .accessibilityAction(named: store.isInEvening(task) ? "Back to Today" : "Move to This Evening") {
