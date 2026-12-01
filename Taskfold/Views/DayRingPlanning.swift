@@ -132,8 +132,12 @@ struct TodayHero: View {
                 Text("onto the ring to see your day fill up.")
             }
             .fixedSize()
-            Text("Add estimates like 30m or drag a task onto the ring to see your day fill up.")
-                .multilineTextAlignment(alignment == .trailing ? .trailing : .leading).fixedSize(horizontal: false, vertical: true)
+            // Window sizing measures this fallback at zero width, where it wrapped and hyphenated letter by letter
+            // (about 110 ms on every visit to Today). It is never shown narrower than the floor.
+            MinimumProposalWidth(width: TodayHero.teachFloor) {
+                Text("Add estimates like 30m or drag a task onto the ring to see your day fill up.")
+                    .multilineTextAlignment(alignment == .trailing ? .trailing : .leading).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .font(DS.Font.heroMeta).foregroundStyle(DS.Palette.textSecondary)
         .accessibilityElement(children: .ignore)
@@ -182,6 +186,26 @@ struct TodayHero: View {
             .allowsHitTesting(false)
             .transition(.opacity)
             .accessibilityIdentifier("ringDropTooltip")
+    }
+}
+
+extension TodayHero {
+    /// Narrower than this, the header could not show the ring and the title beside each other either.
+    static let teachFloor: CGFloat = 160
+}
+
+/// Proposes at least `width` points across to its content and reports the content's size. Used where a narrower
+/// proposal only ever comes from size probing, never from a real layout.
+struct MinimumProposalWidth: Layout {
+    var width: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(floored(proposal)) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: floored(proposal))
+    }
+    private func floored(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width.map { max($0, width) }, height: proposal.height)
     }
 }
 
