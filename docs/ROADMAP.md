@@ -234,7 +234,8 @@ Measured on an isolated build with 1,997 demo tasks.
 - [x] No late 8 pt shift to the left when a section opens; dates form one column; notes line up with the title; no crash when switching while the inspector opens (the inspector no longer slides).
 - [x] Tried and not shipped: replacing the list with an NSTableView or a LazyVStack. Neither beat the current list in Today or Upcoming (branch `native-task-table`, no PR).
 - [x] The toolbar is no longer rebuilt on every switch, the Today header no longer measures a sentence at zero width, and the Today ring is memoised. Revisiting Today: 0.80 to 0.43 s; Upcoming: 0.78 to 0.48 s; other sections 0.35–0.44 s, all in Release ([Mac #235](https://github.com/dbakp/TasskFold-MacOS/pull/235)).
-- [ ] Next: draw task rows with AppKit so Inbox, All, projects and labels open in under 0.3 s. The remaining time is almost all Apple's list itself.
+- [x] Task rows drawn with AppKit, behind `mac.taskListEngine=appkit` (off by default, so nothing changes yet). Section switches in Release: Inbox 0.38 to 0.14 s, All 0.38 to 0.14, project 0.35 to 0.12, label 0.31 to 0.11, Today 0.40 to 0.19, Upcoming 0.45 to 0.17 (revisits, same session). Rows, heights and colours match the List pixel for pixel in light and dark; the list UI tests give the same results as the List ([Mac #237](https://github.com/dbakp/TasskFold-MacOS/pull/237)).
+- [ ] Next: try drag to reorder, drag to the sidebar, the context menu, swipes and Today's fold flight with the AppKit rows by hand (the UI tests cannot drag here), then turn them on by default.
 - [ ] Owner: a Keychain dialog ("Taskfold P0 Test wants to use …") blocks 8 Mac list UI tests until answered.
 
 ### Mac first run (design review mac-r2, 19 November 2026)

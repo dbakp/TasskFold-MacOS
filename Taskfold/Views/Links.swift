@@ -184,7 +184,11 @@ struct LinkText: NSViewRepresentable {
     }
     /// Plain runs in `color`; each link run carries its URL and reads as the page title (or the host until it loads).
     private func attributed() -> NSAttributedString {
-        let reading = preparedLinks.flatMap { $0.text.utf8.elementsEqual(self.text.utf8) ? $0 : nil } ?? Linkify.reading(self.text)
+        Self.attributed(text, font: font, color: color, linkColor: linkColor, strikethrough: strikethrough, preparedLinks: preparedLinks, autoFetchTitles: autoFetchTitles)
+    }
+    /// The text as `LinkText` shows it; also used by the AppKit task rows (see `AppKitTaskList`).
+    static func attributed(_ source: String, font: NSFont, color: NSColor, linkColor: NSColor, strikethrough: Bool, preparedLinks: Linkify.Reading?, autoFetchTitles: Bool) -> NSAttributedString {
+        let reading = preparedLinks.flatMap { $0.text.utf8.elementsEqual(source.utf8) ? $0 : nil } ?? Linkify.reading(source)
         let text = reading.text
         let result = NSMutableAttributedString()
         var base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]

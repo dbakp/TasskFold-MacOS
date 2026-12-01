@@ -526,8 +526,11 @@ struct TaskDatePopover: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
     let task: Record
+    /// Closes an AppKit popover, where `dismiss` does not reach (see `AppKitTaskCell`).
+    var onDone: (() -> Void)? = nil
     @State private var date: Date
-    init(task: Record) { self.task = task; _date = State(initialValue: TaskPlanner.dayDate(task) ?? Date()) }
+    init(task: Record, onDone: (() -> Void)? = nil) { self.task = task; self.onDone = onDone; _date = State(initialValue: TaskPlanner.dayDate(task) ?? Date()) }
+    private func close() { dismiss(); onDone?() }
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
             Text("Schedule task").font(.headline)
@@ -541,17 +544,17 @@ struct TaskDatePopover: View {
                 .datePickerStyle(.graphical).labelsHidden()
             HStack {
                 Button("Remove Date") {
-                    dismiss()
+                    close()
                     workspace.reschedule([task.id], to: nil, label: "")
                 }.disabled(task.due == nil)
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
                 Button("Apply") { apply(date) }.keyboardShortcut(.defaultAction)
             }
         }.padding(DS.Space.l).frame(width: 330)
     }
     private func apply(_ date: Date) {
-        dismiss()
+        close()
         workspace.reschedule([task.id], to: Dates.day(date), label: date.formatted(date: .abbreviated, time: .omitted))
     }
 }
