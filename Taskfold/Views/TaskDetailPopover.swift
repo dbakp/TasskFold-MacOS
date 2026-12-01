@@ -482,11 +482,10 @@ struct BatchTaskEditor: View {
         .accessibilityElement(children: .combine).accessibilityIdentifier(identifier)
     }
     /// "Mixed" with what the tasks have, in secondary.
+    /// One line, so a long hint truncates at its tail and "Mixed" itself never wraps.
     private func mixed(_ hint: String) -> some View {
-        HStack(spacing: DS.Space.xs) {
-            Text("Mixed").foregroundStyle(DS.Palette.textSecondary).fixedSize()
-            if !hint.isEmpty { Text("· " + hint).foregroundStyle(DS.Palette.textTertiary).lineLimit(1) }
-        }
+        (Text("Mixed").foregroundStyle(DS.Palette.textSecondary) + Text(hint.isEmpty ? "" : "  · " + hint).foregroundStyle(DS.Palette.textTertiary))
+            .lineLimit(1).truncationMode(.tail)
     }
     private func none() -> some View { Text("None").foregroundStyle(DS.Palette.textTertiary) }
     /// A row that opens a list of choices in a small popover, as the single-task editor's rows do.
@@ -585,13 +584,7 @@ struct BatchTaskEditor: View {
         let partial = all.filter { label in !shared.contains { $0.id == label.id } }
         return pickerRow("Labels", identifier: "batchLabels") {
             if all.isEmpty { none() } else {
-                HStack(spacing: DS.Space.xs) {
-                    if !shared.isEmpty { Text(shared.map(\.name).joined(separator: ", ")) }
-                    ForEach(partial.prefix(2), id: \.id) { label in
-                        Text(label.name).foregroundStyle(DS.Palette.textSecondary)
-                        Text("on \(perTask.filter { $0.contains(label.id) }.count) of \(tasks.count)").foregroundStyle(DS.Palette.textTertiary)
-                    }
-                }.lineLimit(1)
+                labelsSummary(shared: shared, partial: partial, perTask: perTask, count: tasks.count).lineLimit(1).truncationMode(.tail)
             }
         } items: {
             if store.hasSharedTaskSelection(ids) {
@@ -605,6 +598,17 @@ struct BatchTaskEditor: View {
                 }
             }
         }
+    }
+
+    /// "deep work" for what every task has, then each partial label dimmer with how many tasks have it.
+    private func labelsSummary(shared: [Record], partial: [Record], perTask: [Set<String>], count: Int) -> Text {
+        var out = Text(shared.map(\.name).joined(separator: ", "))
+        for label in partial.prefix(2) {
+            let on = perTask.filter { $0.contains(label.id) }.count
+            out = out + Text((shared.isEmpty && label.id == partial.first?.id ? "" : "  ") + label.name).foregroundStyle(DS.Palette.textSecondary)
+                + Text(" on \(on) of \(count)").foregroundStyle(DS.Palette.textTertiary)
+        }
+        return out
     }
 
     /// Adds or removes one label on every selected task as one undoable step.
