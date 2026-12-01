@@ -233,7 +233,8 @@ Measured on an isolated build with 1,997 demo tasks.
 - [x] Switching sections: 4–9 s down to 0.37–0.81 s in Release. The list builds about 20 rows instead of all of them, and per-row work waits until a row is shown ([Mac #232](https://github.com/dbakp/TasskFold-MacOS/pull/232), [#233](https://github.com/dbakp/TasskFold-MacOS/pull/233)).
 - [x] No late 8 pt shift to the left when a section opens; dates form one column; notes line up with the title; no crash when switching while the inspector opens (the inspector no longer slides).
 - [x] Tried and not shipped: replacing the list with an NSTableView or a LazyVStack. Neither beat the current list in Today or Upcoming (branch `native-task-table`, no PR).
-- [ ] Next: stop rebuilding the page around the list on every switch, and make the Today header cheaper. Without any list, Today still takes about 0.3 s.
+- [x] The toolbar is no longer rebuilt on every switch, the Today header no longer measures a sentence at zero width, and the Today ring is memoised. Revisiting Today: 0.80 to 0.43 s; Upcoming: 0.78 to 0.48 s; other sections 0.35–0.44 s, all in Release ([Mac #235](https://github.com/dbakp/TasskFold-MacOS/pull/235)).
+- [ ] Next: draw task rows with AppKit so Inbox, All, projects and labels open in under 0.3 s. The remaining time is almost all Apple's list itself.
 - [ ] Owner: a Keychain dialog ("Taskfold P0 Test wants to use …") blocks 8 Mac list UI tests until answered.
 
 ### Mac first run (design review mac-r2, 19 November 2026)
