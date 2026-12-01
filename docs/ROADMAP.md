@@ -206,7 +206,7 @@ I'd finish the subtask migration, because it protects data. The rest should ship
 - [x] Sections keep their place when switching: scroll, Calendar's week and mode, an Upcoming board, the detail pane and the Plan tray; Inbox is its own iPad section. Pushed Browse screens come back rebuilt (scroll resets) and Someday, Habits and All tasks return to Browse's first screen ([iOS #236](https://github.com/dbakp/TaskFold-iOS/pull/236)).
 - [x] Favorites, Projects, Filters and Labels in the sidebar in the Mac's order: collapsible, hidden when empty, lazy for hundreds of rows ([iOS #237](https://github.com/dbakp/TaskFold-iOS/pull/237)).
 - [x] Mac inspector: a team task's title and notes save on leaving the field, Return, switching tasks, closing and quit, not on each typing pause ([Mac #219](https://github.com/dbakp/TasskFold-MacOS/pull/219)).
-- [ ] Next: Browse sits about 22 pt lower since #236 (inline bar); dark-mode captures of the new sidebar sections.
+- [x] Browse no longer sits about 22 pt lower than the other lists in the split view; dark-mode sidebar captures taken ([iOS #261](https://github.com/dbakp/TaskFold-iOS/pull/261)).
 
 
 ### Full signed UI suite (21–22 November 2026)
@@ -224,7 +224,17 @@ I'd finish the subtask migration, because it protects data. The rest should ship
 - **Tests brought up to date** with the redesigns (Settings and Browse below the fold, Reminders sheet, Text style menu, template library, child rows, iOS 27 Safari and Maps) and two expired date fixtures ([iOS #238](https://github.com/dbakp/TaskFold-iOS/pull/238), [#241](https://github.com/dbakp/TaskFold-iOS/pull/241), [#244](https://github.com/dbakp/TaskFold-iOS/pull/244), [#246](https://github.com/dbakp/TaskFold-iOS/pull/246), [#250](https://github.com/dbakp/TaskFold-iOS/pull/250), [#251](https://github.com/dbakp/TaskFold-iOS/pull/251), [#255](https://github.com/dbakp/TaskFold-iOS/pull/255), [#257](https://github.com/dbakp/TaskFold-iOS/pull/257), [#258](https://github.com/dbakp/TaskFold-iOS/pull/258)).
 - [ ] Not proven: importing the recovery file through the Files picker (the Simulator never opens the app's folder; the export is proven), and the cold widget completion on the reserved widget host.
 - [ ] Owner: two stale test apps on the shared Simulator (`com.dbakp.taskfold.finalflow`, `.signinpreview`) claim `taskfold://` and break deep-link tests there; removing them deletes their demo data.
-- [ ] Next: the last team-host failures (template library headings, rich workflow and source selection) after the child-row cutover.
+- [x] The last 18 team-host failures (template library headings, rich workflow and source selection) fixed after the child-row cutover; 11/11 on the editor host and 8/8 on the heading host ([iOS #260](https://github.com/dbakp/TaskFold-iOS/pull/260), [Mac #229](https://github.com/dbakp/TasskFold-MacOS/pull/229)).
+- [x] Follow-ups: Shared drafts reachable on Mac without an account ([Mac #230](https://github.com/dbakp/TasskFold-MacOS/pull/230)); no empty scroll view at accessibility text sizes ([iOS #262](https://github.com/dbakp/TaskFold-iOS/pull/262)).
+
+### Mac speed (30 November – 1 December 2026)
+Measured on an isolated build with 1,997 demo tasks.
+- [x] Clicking a task: 390 to 127 ms in Release, 787 to 142 ms in Debug. A menu-bar setting no longer saves on every click, rows redraw only when they change, and task lookups and Today's done count are memoised ([Mac #231](https://github.com/dbakp/TasskFold-MacOS/pull/231), [iOS #263](https://github.com/dbakp/TaskFold-iOS/pull/263)).
+- [x] Switching sections: 4–9 s down to 0.37–0.81 s in Release. The list builds about 20 rows instead of all of them, and per-row work waits until a row is shown ([Mac #232](https://github.com/dbakp/TasskFold-MacOS/pull/232), [#233](https://github.com/dbakp/TasskFold-MacOS/pull/233)).
+- [x] No late 8 pt shift to the left when a section opens; dates form one column; notes line up with the title; no crash when switching while the inspector opens (the inspector no longer slides).
+- [x] Tried and not shipped: replacing the list with an NSTableView or a LazyVStack. Neither beat the current list in Today or Upcoming (branch `native-task-table`, no PR).
+- [ ] Next: stop rebuilding the page around the list on every switch, and make the Today header cheaper. Without any list, Today still takes about 0.3 s.
+- [ ] Owner: a Keychain dialog ("Taskfold P0 Test wants to use …") blocks 8 Mac list UI tests until answered.
 
 ### Mac first run (design review mac-r2, 19 November 2026)
 - [x] **PR 1, first-run fixes** ([Mac #199](https://github.com/dbakp/TasskFold-MacOS/pull/199), [iOS #211](https://github.com/dbakp/TaskFold-iOS/pull/211)):
@@ -251,7 +261,7 @@ I'd finish the subtask migration, because it protects data. The rest should ship
   - [x] Works for signed-in accounts as well as local mode. IDs are UUIDv5 of the account, "starter-v1" and a key, so two devices write the same rows. The "seeded" flag lives in the account's existing `profiles.preferences` JSON (`onboarding.starter`), with no hosted migration; local mode keeps it in the local profile row. An account that already has work is never given a starter project.
   - Core: new `Onboarding.swift` (pure rules, tested) and `OnboardingStore.swift` (applies them to the Store); `Store.seedGettingStarted` is gone.
   - Not done: the Holidays row of the mockup (no holiday setting exists to save it to), and carrying starter progress from local mode into an account (the starter project is left out of the PR 2 migration).
-- **Next:** PR 4 is polish.
+- [x] **PR 4, polish** ([Mac #210](https://github.com/dbakp/TasskFold-MacOS/pull/210)).
 
 ## Phase 0 outcome (10 November 2026)
 - **Baseline.**
