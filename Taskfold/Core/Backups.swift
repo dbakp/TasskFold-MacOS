@@ -599,8 +599,24 @@ struct BackupVault: Sendable {
                 kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
     #if DEBUG && !SWIFT_PACKAGE
+    /// Isolated Debug launches (preview, UI-test and capture flags, in a bundle that is not the real app) keep the device
+    /// key in a file inside their own sandbox instead of the Keychain. Ad hoc rebuilds change the code signature, so a
+    /// Keychain item always raised an access prompt that blocked the editor's draft vault. The real app never takes this path.
+    private static var isolatedKeyFile: ((String) -> URL)? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard Bundle.main.bundleIdentifier != "com.dbakp.taskfold.mac", !FullSchemaNativeFixture.protectedStorageRequested,
+              arguments.contains("--preview") || arguments.contains("--uitesting") || arguments.contains(where: { $0.hasPrefix("--capture") }) else { return nil }
+        return { account in
+            let base = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)) ?? FileManager.default.temporaryDirectory
+            let name = SHA256.hash(data: Data(account.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+            return base.appendingPathComponent("Taskfold", isDirectory: true).appendingPathComponent("isolated-device-key-" + name)
+        }
+    }
+    #endif
+    #if DEBUG && !SWIFT_PACKAGE
     /// Inspect the same scoped item used by save/removal without reading key bytes.
     static func deviceKeyStatus(account: String) -> OSStatus {
+        if let file = isolatedKeyFile?(account) { return FileManager.default.fileExists(atPath: file.path) ? errSecSuccess : errSecItemNotFound }
         var query = deviceKeyQuery(account: account)
         query[kSecReturnAttributes as String] = true
         var result: CFTypeRef?
@@ -608,11 +624,23 @@ struct BackupVault: Sendable {
     }
     #endif
     static func removeDeviceKey(account: String) throws {
+        #if DEBUG && !SWIFT_PACKAGE
+        if let file = isolatedKeyFile?(account) { try? FileManager.default.removeItem(at: file); return }
+        #endif
         let query = deviceKeyQuery(account: account)
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw BackupFailure(message: "The account was removed, but its device backup key still needs cleanup. Unlock this device and retry removal.") }
     }
     static func deviceKey(account: String) throws -> SymmetricKey {
+        #if DEBUG && !SWIFT_PACKAGE
+        if let file = isolatedKeyFile?(account) {
+            if let data = try? Data(contentsOf: file), data.count == 32 { return SymmetricKey(data: data) }
+            let key = SymmetricKey(size: .bits256)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try key.withUnsafeBytes { Data($0) }.write(to: file, options: .atomic)
+            return key
+        }
+        #endif
         let query = deviceKeyQuery(account: account)
         var read = query; read[kSecReturnData as String] = true
         var result: CFTypeRef?
