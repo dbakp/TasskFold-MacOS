@@ -296,6 +296,8 @@ struct AppKitTaskList: NSViewRepresentable {
                 } else {
                     let removed = IndexSet(difference.removals.map { if case .remove(let offset, _, _) = $0 { return offset }; return 0 })
                     let inserted = IndexSet(difference.insertions.map { if case .insert(let offset, _, _) = $0 { return offset }; return 0 })
+                    // Rows on their way out keep showing while they fade; the scroll memory must not anchor on them.
+                    for row in removed where row < table.numberOfRows { (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? AppKitTaskCell)?.leftTable() }
                     syncingSelection = true
                     NSAnimationContext.runAnimationGroup { context in
                         context.duration = animated ? 0.2 : 0
@@ -506,6 +508,10 @@ struct AppKitTaskList: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { AppKitTaskRowView() }
 
+        func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+            for case let cell as AppKitTaskCell in rowView.subviews { cell.leftTable() }
+        }
+
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard lines.indices.contains(row), let parent else { return nil }
             let line = lines[row]
@@ -513,6 +519,7 @@ struct AppKitTaskList: NSViewRepresentable {
                 let cell = (tableView.makeView(withIdentifier: AppKitTaskCell.reuse, owner: nil) as? AppKitTaskCell) ?? AppKitTaskCell(handle: parent.handle, swipe: parent.context.swipe)
                 cell.heightChanged = { [weak self] id, _ in self?.taskHeightChanged(id) }
                 if cell.task != task || cell.signature != line.token || cell.context !== parent.context { cell.configure(task, signature: line.token, context: parent.context) }
+                cell.enteredTable()
                 return cell
             }
             if line.content == nil {

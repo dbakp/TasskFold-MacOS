@@ -524,13 +524,23 @@ final class AppKitRowHotspot: NSView {
     override func mouseExited(with event: NSEvent) { onHover?(false) }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    /// A row scrolled out of view has no frame on screen, as the List's rows did not, so it is not offered as clickable.
+    override func accessibilityFrame() -> NSRect { visibleRect.isEmpty ? .zero : super.accessibilityFrame() }
     override func accessibilityPerformPress() -> Bool { action(); return true }
 }
 
 /// A drawn piece of text as VoiceOver and UI tests see it.
 final class AppKitTextElement: NSAccessibilityElement {
     var role: NSAccessibility.Role = .staticText
+    /// The drawn text's rectangle in its view's (flipped) coordinates.
+    var rect: NSRect = .zero
+    weak var view: NSView?
     override func accessibilityRole() -> NSAccessibility.Role? { role }
+    /// Screen coordinates, converted through the view: the parent-space default does not account for a flipped view.
+    override func accessibilityFrame() -> NSRect {
+        guard let view, let window = view.window, !view.visibleRect.intersection(rect).isEmpty else { return .zero }
+        return window.convertToScreen(view.convert(rect, to: nil))
+    }
 }
 
 // MARK: - The cell
@@ -595,7 +605,8 @@ final class AppKitTaskCell: NSTableCellView {
         dateLabel.role = .staticText
         dateSpot.setAccessibilityChildren([dateLabel])
         dateLabel.setAccessibilityParent(dateSpot)
-        for element in [titleElement, noteElement, parentElement] { element.setAccessibilityParent(self) }
+        for element in [titleElement, noteElement, parentElement] { element.setAccessibilityParent(self); element.view = self }
+        dateLabel.view = dateSpot
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }
@@ -677,7 +688,7 @@ final class AppKitTaskCell: NSTableCellView {
         dateLabel.setAccessibilityLabel(date?.accessibilityLabel)
         dateLabel.setAccessibilityIdentifier("plannedDate-" + content.id)
         let metaItems = content.meta.filter { !$0.isDate }
-        while metaElements.count < metaItems.count { let element = AppKitTextElement(); element.setAccessibilityParent(self); metaElements.append(element) }
+        while metaElements.count < metaItems.count { let element = AppKitTextElement(); element.setAccessibilityParent(self); element.view = self; metaElements.append(element) }
         for (index, item) in metaItems.enumerated() {
             metaElements[index].setAccessibilityLabel(item.accessibilityLabel ?? item.text?.string)
             metaElements[index].setAccessibilityIdentifier(item.identifier)
@@ -766,13 +777,13 @@ final class AppKitTaskCell: NSTableCellView {
         if let note = l.note { noteText?.frame = note.offsetBy(dx: dx, dy: 0) }
         if let rect = l.assignee, let assignee { assignee.frame = NSRect(x: rect.minX + dx, y: rect.midY - assignee.fittingSize.height / 2, width: rect.width, height: assignee.fittingSize.height) }
         // Accessibility frames, in this view's coordinates.
-        titleElement.setAccessibilityFrameInParentSpace(l.title)
-        if let note = l.note { noteElement.setAccessibilityFrameInParentSpace(note) }
-        if let parent = l.parent { parentElement.setAccessibilityFrameInParentSpace(parent) }
-        dateLabel.setAccessibilityFrameInParentSpace(dateSpot.bounds)
+        titleElement.rect = l.title.offsetBy(dx: dx, dy: 0)
+        if let note = l.note { noteElement.rect = note.offsetBy(dx: dx, dy: 0) }
+        if let parent = l.parent { parentElement.rect = parent.offsetBy(dx: dx, dy: 0) }
+        dateLabel.rect = dateSpot.bounds
         var metaIndex = 0
         for (index, item) in (content?.meta ?? []).enumerated() where !item.isDate {
-            if metaElements.indices.contains(metaIndex), l.meta.indices.contains(index) { metaElements[metaIndex].setAccessibilityFrameInParentSpace(l.meta[index].frame) }
+            if metaElements.indices.contains(metaIndex), l.meta.indices.contains(index) { metaElements[metaIndex].rect = l.meta[index].frame.offsetBy(dx: dx, dy: 0) }
             metaIndex += 1
         }
         layoutSwipeButtons()
@@ -877,7 +888,13 @@ final class AppKitTaskCell: NSTableCellView {
         if let flight = context?.flight, flight.hoveredID == taskID { flight.hoveredID = nil }
         popover?.close(); popover = nil
         observation += 1
+        // A cell waiting for reuse must not be taken for its last task by the scroll memory.
+        marker.taskID = ""
     }
+    /// The row this cell sat in left the table (scrolled away or removed): the scroll memory must not find it.
+    func leftTable() { marker.taskID = "" }
+    /// The cell is shown in a row again (possibly without new content).
+    func enteredTable() { marker.taskID = taskID }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
 
     // MARK: Swipe
