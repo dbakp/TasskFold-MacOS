@@ -393,6 +393,7 @@ struct BatchTaskEditor: View {
     @Environment(\.taskDetailMeasure) private var measure
     @State private var confirmDelete = false
     @State private var pickingDate = false
+    @State private var openPicker: String?
     @State private var pickedDate = Date()
     @State private var contentHeight: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
@@ -483,15 +484,21 @@ struct BatchTaskEditor: View {
     /// "Mixed" with what the tasks have, in secondary.
     private func mixed(_ hint: String) -> some View {
         HStack(spacing: DS.Space.xs) {
-            Text("Mixed").foregroundStyle(DS.Palette.textSecondary)
+            Text("Mixed").foregroundStyle(DS.Palette.textSecondary).fixedSize()
             if !hint.isEmpty { Text("· " + hint).foregroundStyle(DS.Palette.textTertiary).lineLimit(1) }
         }
     }
     private func none() -> some View { Text("None").foregroundStyle(DS.Palette.textTertiary) }
-    /// A row that opens a menu or an editor: the whole row is the button.
-    private func pickerRow<Value: View, Items: View>(_ label: String, identifier: String, @ViewBuilder value: () -> Value, @ViewBuilder items: () -> Items) -> some View {
-        Menu { items() } label: { row(label, identifier: identifier, value: value) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).buttonStyle(.plain).pointerStyle(.link)
+    /// A row that opens a list of choices in a small popover, as the single-task editor's rows do.
+    private func pickerRow<Value: View, Items: View>(_ label: String, identifier: String, @ViewBuilder value: () -> Value, @ViewBuilder items: @escaping () -> Items) -> some View {
+        Button { openPicker = identifier } label: { row(label, identifier: identifier, value: value) }
+            .buttonStyle(.plain).pointerStyle(.link)
+            .popover(isPresented: Binding(get: { openPicker == identifier }, set: { if !$0 && openPicker == identifier { openPicker = nil } }), arrowEdge: .leading) {
+                VStack(alignment: .leading, spacing: DS.Space.xxs) { items() }
+                    .buttonStyle(.borderless).foregroundStyle(DS.Palette.textPrimary)
+                    .padding(DS.Space.s)
+                    .simultaneousGesture(TapGesture().onEnded { openPicker = nil })
+            }
     }
     private func buttonRow<Value: View>(_ label: String, identifier: String, action: @escaping () -> Void, @ViewBuilder value: () -> Value) -> some View {
         Button(action: action) { row(label, identifier: identifier, value: value) }.buttonStyle(.plain).pointerStyle(.link)
@@ -510,8 +517,6 @@ struct BatchTaskEditor: View {
             else if days.count == 1, !tasks.contains(where: { whenText($0) == nil }) {
                 mixed(Array(NSOrderedSet(array: tasks.compactMap { whenText($0)?.clock }.filter { !$0.isEmpty })).compactMap { $0 as? String }.joined(separator: ", "))
             } else { mixed(distinct.filter { !$0.isEmpty }.prefix(3).joined(separator: ", ")) }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.down").font(.caption2).foregroundStyle(DS.Palette.textTertiary)
         } items: {
             Button("Today", systemImage: "sun.max") { workspace.reschedule(ids, to: Dates.day(Date()), label: "today") }
             Button("Tomorrow", systemImage: "sunrise") { workspace.reschedule(ids, to: Dates.day(Calendar.current.date(byAdding: .day, value: 1, to: Date())!), label: "tomorrow") }

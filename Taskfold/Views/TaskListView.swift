@@ -1454,7 +1454,7 @@ private struct DetailsToolbarButton: View {
             if count > 1 {
                 Text("\(count)").font(.system(size: 9, weight: .bold).monospacedDigit()).foregroundStyle(Color(brand: Brand.onCrimsonFill))
                     .padding(.horizontal, 4).frame(minWidth: 14, minHeight: 14)
-                    .background(Capsule().fill(DS.Palette.accentFill)).offset(x: 4, y: -4).allowsHitTesting(false).accessibilityHidden(true)
+                    .background(Capsule().fill(DS.Palette.accentFill)).offset(x: 0, y: 0).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
         .help(count == 0 ? "Select a task to see its details" : "Show details (⌥⌘I)")
