@@ -67,6 +67,7 @@ struct TaskListView: View {
     @Environment(\.startInboxReview) private var startInboxReview
     @Environment(Workspace.self) private var workspace
     @Environment(TaskPrintCommand.self) private var printCommand
+    @Environment(ListToolbarCommands.self) private var toolbarCommands
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let scope: TaskScope
     let preferenceKey: String
@@ -74,7 +75,6 @@ struct TaskListView: View {
     private var showCompleted: Bool { get { isStarterProject || store.viewValue(scope, field: "include_completed", fallback: .bool(false)).flag } nonmutating set { store.setViewValue(scope, field: "include_completed", value: .bool(newValue)) } }
     private var priorityFilter: Int { get { store.viewValue(scope, field: "priority_filter", fallback: .number(0)).integer } nonmutating set { store.setViewValue(scope, field: "priority_filter", value: .number(Double(newValue))) } }
     private var sortBy: String { get { store.viewValue(scope, field: "sort_by", fallback: .string("manual")).text } nonmutating set { store.setViewValue(scope, field: "sort_by", value: .string(newValue)) } }
-    @AppStorage("defaultView") private var defaultView = "today"
     /// Device-local, so the shared view-preference rows keep their schema.
     @AppStorage("showBlockedTasks.today") private var showBlockedToday = false
     @AppStorage("showBlockedTasks.upcoming") private var showBlockedUpcoming = false
@@ -461,13 +461,14 @@ struct TaskListView: View {
         .onAppear { if workspace.section.scope == scope { workspace.navigationSubtitle = subtitle } }
         .onChange(of: subtitle) { _, value in if workspace.section.scope == scope { workspace.navigationSubtitle = value } }
         .animation(Transitions.Ease.smoothOut, value: subtitle)
-        .toolbar { if workspace.section.scope == scope { toolbar } }
-        .toolbar(removing: .title)
+        // The toolbar items live outside this view (ListToolbar), so a section switch keeps them instead of rebuilding
+        // them; the list on screen receives their commands because it owns the sheets they open.
         .onAppear {
             printCommand.install(owner: printOwner, enabled: canPrint, action: { preparePrint() })
+            toolbarCommands.install(owner: printOwner) { perform($0) }
         }
         .onChange(of: canPrint) { _, enabled in printCommand.update(owner: printOwner, enabled: enabled) }
-        .onDisappear { printCommand.remove(owner: printOwner) }
+        .onDisappear { printCommand.remove(owner: printOwner); toolbarCommands.remove(owner: printOwner) }
         .sheet(item: $printReview) { PrintReviewView(request: $0) }
         .alert("Could not prepare document", isPresented: Binding(get: { printFailure != nil }, set: { if !$0 { printFailure = nil } })) { Button("OK") { printFailure = nil } } message: { Text(printFailure ?? "") }
         .onChange(of: store.workspaceGeneration) { _, _ in printReview = nil; printFailure = nil; rowSwipe.cancel() }
@@ -538,7 +539,7 @@ struct TaskListView: View {
             if workspace.search.isEmpty {
                 // The day ring leads the title line (day-ring frame A); Plan opens the tray beside the list (frame C).
                 TodayHero(title: contentTitle, subtitle: contentSubtitle,
-                          ring: DayPlan.todayRing(store.tasks, events: ringBusy.events, on: Date(), hours: store.workingHours), hue: hue,
+                          ring: TodayRingMemo.ring(store: store, events: ringBusy.events, on: Date()), hue: hue,
                           // Segments wait for their folding row to land (round 3); with Reduce Motion they fill at once.
                           pending: reduceMotion ? [] : Set(workspace.lingering.keys).subtracting(flight.landed), flight: flight,
                           shutdown: { workspace.shuttingDown = true }, setHours: { hoursSettings = true })
@@ -885,63 +886,16 @@ struct TaskListView: View {
         }
     }
 
-    private var viewOptions: some View {
-            Menu {
-                if scope == .inbox { Button("Review Inbox…", systemImage: "tray") { startInboxReview(.five) }.accessibilityIdentifier("reviewInbox") }
-                if scope == .today { Button("Plan Your Day…", systemImage: "sparkles") { workspace.planning = .day }.accessibilityIdentifier("planButton") }
-                if scope == .upcoming {
-                    Button("Review This Week…", systemImage: "sparkles") { workspace.planning = .week }.disabled(workspace.planQueue(.week).isEmpty).accessibilityIdentifier("planButton")
-                }
-                if scope == .inbox || scope == .today || scope == .upcoming { Divider() }
-                Button("Print or Export…", systemImage: "printer") { preparePrint() }.disabled(store.filterError(scope) != nil).accessibilityIdentifier("openPrintReview")
-                if store.teamTaskMovesAvailable { Button("Recent Shared Task Moves", systemImage: "arrow.left.arrow.right") { workspace.teamTaskMove = TeamTaskMoveRequest() }.accessibilityIdentifier("openRecentTeamTaskMoves") }
-                Divider()
-                Button(store.isFavorite(scope) ? "Remove Favorite" : "Add Favorite", systemImage: "star") { store.toggleFavorite(scope) }.accessibilityIdentifier("toggleFavorite")
-                if case .saved(let id) = scope { Button("Edit Filter…") { filterEditor = store.record("saved_views", id: id) } }
-                Button(defaultView == preferenceKey ? "Default View ✓" : "Make Default View", systemImage: "house") { defaultView = preferenceKey }
-                Menu("Filter") {
-                Toggle("Show Completed", isOn: Binding(get: { showCompleted }, set: { showCompleted = $0 }))
-                if let showBlocked = showBlockedBinding { Toggle("Show Blocked Tasks", isOn: showBlocked).accessibilityIdentifier("viewShowBlocked") }
-                Picker("Priority", selection: Binding(get: { priorityFilter }, set: { priorityFilter = $0 })) { Text("All Priorities").tag(0); ForEach(1...4, id: \.self) { Text("Priority \($0)").tag($0) } }
-                }
-                Picker("Sort", selection: Binding(get: { manualOrder ? "manual" : sortBy }, set: { sortBy = $0 })) { Text("Default Order").tag("manual"); Text("Due Date").tag("date"); Text("Title").tag("title"); Text("Deadline").tag("deadline"); Text("Estimate").tag("duration") }
-                let layouts = TaskLayout.available(for: scope)
-                if layouts.count > 1 { LayoutPicker(layouts: layouts, selection: Binding(get: { layoutMode }, set: { storedLayout = $0.rawValue })) }
-                if !projectID.isEmpty {
-                    Divider()
-                    Button("Edit Project…", systemImage: "pencil") { projectEditor = store.record("projects", id: projectID) }
-                    if let project = store.record("projects", id: projectID) {
-                        Button("Save as Template…", systemImage: "square.stack.3d.up") { captureWorkflow(.project, project) }
-                            .accessibilityIdentifier("captureProjectTemplate")
-                    }
-                    Button("Sections…", systemImage: "rectangle.split.3x1") { sectionsEditor = true }
-                    Button("Collaborators…", systemImage: "person.2") { collaborationProject = store.record("projects", id: projectID) }.disabled(store.localMode)
-                }
-            } label: { Label("View", systemImage: "line.3.horizontal.decrease") }
-                .labelStyle(.titleAndIcon)
-                .help("Sort, filter, layout and list actions").accessibilityLabel("View options").accessibilityIdentifier("viewOptionsMenu")
-    }
-
-    /// Three controls beside the search field (design review mac-r1): View ⌄, New task and the inspector. Everything else is in
-    /// the View menu here, the menu bar (File, Task, View, Window) and the sidebar foot.
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        // An empty principal item keeps the list's controls at the trailing edge now that the toolbar shows no title.
-        if #available(macOS 26.0, *) {
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }.sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-        }
-        // Without a toolbar title the items would sit at the leading edge; a flexible spacer keeps them trailing.
-        ToolbarItem(placement: .primaryAction) { viewOptions }
-        ToolbarItem(placement: .primaryAction) {
-            Button { revealQuickAdd() } label: {
-                Label { Text("New task") } icon: { Image(systemName: "plus").fontWeight(.semibold).foregroundStyle(Color.brandCrimson) }
-            }
-            .help("New task (⌘N)").accessibilityIdentifier("addTask")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button { workspace.inspectorShown.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
-                .help("Show or hide the inspector (⌥⌘I)").accessibilityIdentifier("toggleInspector")
+    /// A command from the list toolbar's View menu or New task button.
+    private func perform(_ command: ListToolbarCommands.Command) {
+        switch command {
+        case .newTask: revealQuickAdd()
+        case .print: preparePrint()
+        case .editFilter: if case .saved(let id) = scope { filterEditor = store.record("saved_views", id: id) }
+        case .editProject: projectEditor = store.record("projects", id: projectID)
+        case .saveProjectTemplate: if let project = store.record("projects", id: projectID) { captureWorkflow(.project, project) }
+        case .sections: sectionsEditor = true
+        case .collaborators: collaborationProject = store.record("projects", id: projectID)
         }
     }
 }
@@ -1225,5 +1179,135 @@ private struct OverdueHeader: View {
         }
         .contentShape(.rect)
         .onHover { hovering = $0 }
+    }
+}
+
+/// Commands from the list toolbar to the list on screen. The toolbar stays in place across section switches (rebuilding
+/// its items cost about 80 ms per switch); the list registers while it is shown, like `TaskPrintCommand`.
+@MainActor @Observable final class ListToolbarCommands {
+    enum Command { case newTask, print, editFilter, editProject, saveProjectTemplate, sections, collaborators }
+    @ObservationIgnored private var owner: UUID?
+    @ObservationIgnored private var handler: ((Command) -> Void)?
+    func install(owner: UUID, handler: @escaping (Command) -> Void) { self.owner = owner; self.handler = handler }
+    func remove(owner: UUID) {
+        // An outgoing list can disappear after the incoming list registers.
+        guard self.owner == owner else { return }
+        self.owner = nil; handler = nil
+    }
+    func send(_ command: Command) { handler?(command) }
+}
+
+/// The list's toolbar: View ⌄, New task and the inspector beside the search field (design review mac-r1). Everything else
+/// is in the View menu here, the menu bar (File, Task, View, Window) and the sidebar foot. Applied outside the detail
+/// column's per-section identity, so its items are updated, not recreated, when the section changes.
+struct ListToolbar: ViewModifier {
+    @Environment(Workspace.self) private var workspace
+    @Environment(ListToolbarCommands.self) private var commands
+    /// Sections shown by `TaskListView`; the others bring their own toolbars.
+    static func showsList(_ section: SidebarItem) -> Bool { section != .someday && section != .habits && section != .calendar }
+    func body(content: Content) -> some View {
+        let list = Self.showsList(workspace.section)
+        content
+            .toolbar {
+                if list {
+                    // An empty principal item keeps the list's controls at the trailing edge now that the toolbar shows no title.
+                    if #available(macOS 26.0, *) {
+                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }.sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                    }
+                    ToolbarItem(placement: .primaryAction) { ListViewOptionsMenu(scope: workspace.scope, preferenceKey: workspace.section.key) }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { commands.send(.newTask) } label: {
+                            Label { Text("New task") } icon: { Image(systemName: "plus").fontWeight(.semibold).foregroundStyle(Color.brandCrimson) }
+                        }
+                        .help("New task (⌘N)").accessibilityIdentifier("addTask")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { workspace.inspectorShown.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
+                            .help("Show or hide the inspector (⌥⌘I)").accessibilityIdentifier("toggleInspector")
+                    }
+                }
+            }
+            .toolbar(removing: list ? .title : nil)
+    }
+}
+
+/// The View ⌄ menu: sort, filter, layout and list actions for the section on screen.
+private struct ListViewOptionsMenu: View {
+    @Environment(Store.self) private var store
+    @Environment(Workspace.self) private var workspace
+    @Environment(ListToolbarCommands.self) private var commands
+    @Environment(\.startInboxReview) private var startInboxReview
+    let scope: TaskScope
+    let preferenceKey: String
+    @AppStorage("defaultView") private var defaultView = "today"
+    /// Device-local, so the shared view-preference rows keep their schema.
+    @AppStorage("showBlockedTasks.today") private var showBlockedToday = false
+    @AppStorage("showBlockedTasks.upcoming") private var showBlockedUpcoming = false
+    private var showBlockedBinding: Binding<Bool>? {
+        switch scope { case .today: return $showBlockedToday; case .upcoming: return $showBlockedUpcoming; default: return nil }
+    }
+    private var projectID: String { if case .project(let id) = scope { return id }; return "" }
+    private var isStarterProject: Bool { if case .project(let id) = scope { return store.isStarterProject(id) }; return false }
+    /// The starter project keeps finished tasks in place, so the list keeps teaching.
+    private var showCompleted: Bool { get { isStarterProject || store.viewValue(scope, field: "include_completed", fallback: .bool(false)).flag } nonmutating set { store.setViewValue(scope, field: "include_completed", value: .bool(newValue)) } }
+    private var priorityFilter: Int { get { store.viewValue(scope, field: "priority_filter", fallback: .number(0)).integer } nonmutating set { store.setViewValue(scope, field: "priority_filter", value: .number(Double(newValue))) } }
+    private var sortBy: String { get { store.viewValue(scope, field: "sort_by", fallback: .string("manual")).text } nonmutating set { store.setViewValue(scope, field: "sort_by", value: .string(newValue)) } }
+    /// "priority" was a sort option before bands became the default order; treat a stored value as default.
+    private var manualOrder: Bool { sortBy == "manual" || sortBy == "priority" }
+    private var storedLayout: String { get { store.viewValue(scope, field: "layout", fallback: .string("list")).text } nonmutating set { store.setViewValue(scope, field: "layout", value: .string(newValue)) } }
+    private var layoutMode: TaskLayout { TaskLayout.resolved(storedLayout, for: scope) }
+    var body: some View {
+            Menu {
+                if scope == .inbox { Button("Review Inbox…", systemImage: "tray") { startInboxReview(.five) }.accessibilityIdentifier("reviewInbox") }
+                if scope == .today { Button("Plan Your Day…", systemImage: "sparkles") { workspace.planning = .day }.accessibilityIdentifier("planButton") }
+                if scope == .upcoming {
+                    Button("Review This Week…", systemImage: "sparkles") { workspace.planning = .week }.disabled(workspace.planQueue(.week).isEmpty).accessibilityIdentifier("planButton")
+                }
+                if scope == .inbox || scope == .today || scope == .upcoming { Divider() }
+                Button("Print or Export…", systemImage: "printer") { commands.send(.print) }.disabled(store.filterError(scope) != nil).accessibilityIdentifier("openPrintReview")
+                if store.teamTaskMovesAvailable { Button("Recent Shared Task Moves", systemImage: "arrow.left.arrow.right") { workspace.teamTaskMove = TeamTaskMoveRequest() }.accessibilityIdentifier("openRecentTeamTaskMoves") }
+                Divider()
+                Button(store.isFavorite(scope) ? "Remove Favorite" : "Add Favorite", systemImage: "star") { store.toggleFavorite(scope) }.accessibilityIdentifier("toggleFavorite")
+                if case .saved = scope { Button("Edit Filter…") { commands.send(.editFilter) } }
+                Button(defaultView == preferenceKey ? "Default View ✓" : "Make Default View", systemImage: "house") { defaultView = preferenceKey }
+                Menu("Filter") {
+                Toggle("Show Completed", isOn: Binding(get: { showCompleted }, set: { showCompleted = $0 }))
+                if let showBlocked = showBlockedBinding { Toggle("Show Blocked Tasks", isOn: showBlocked).accessibilityIdentifier("viewShowBlocked") }
+                Picker("Priority", selection: Binding(get: { priorityFilter }, set: { priorityFilter = $0 })) { Text("All Priorities").tag(0); ForEach(1...4, id: \.self) { Text("Priority \($0)").tag($0) } }
+                }
+                Picker("Sort", selection: Binding(get: { manualOrder ? "manual" : sortBy }, set: { sortBy = $0 })) { Text("Default Order").tag("manual"); Text("Due Date").tag("date"); Text("Title").tag("title"); Text("Deadline").tag("deadline"); Text("Estimate").tag("duration") }
+                let layouts = TaskLayout.available(for: scope)
+                if layouts.count > 1 { LayoutPicker(layouts: layouts, selection: Binding(get: { layoutMode }, set: { storedLayout = $0.rawValue })) }
+                if !projectID.isEmpty {
+                    Divider()
+                    Button("Edit Project…", systemImage: "pencil") { commands.send(.editProject) }
+                    if store.record("projects", id: projectID) != nil {
+                        Button("Save as Template…", systemImage: "square.stack.3d.up") { commands.send(.saveProjectTemplate) }
+                            .accessibilityIdentifier("captureProjectTemplate")
+                    }
+                    Button("Sections…", systemImage: "rectangle.split.3x1") { commands.send(.sections) }
+                    Button("Collaborators…", systemImage: "person.2") { commands.send(.collaborators) }.disabled(store.localMode)
+                }
+            } label: { Label("View", systemImage: "line.3.horizontal.decrease") }
+                .labelStyle(.titleAndIcon)
+                .help("Sort, filter, layout and list actions").accessibilityLabel("View options").accessibilityIdentifier("viewOptionsMenu")
+    }
+}
+
+/// Today's ring reads every task (about 15 ms with 2,000 tasks) and the header asks for it on each visit and each body
+/// pass. The ring depends only on the tasks, the calendar events, the working hours and the day, so it is kept until
+/// one of those changes.
+@MainActor enum TodayRingMemo {
+    private struct Key: Equatable { var store: ObjectIdentifier; var account: String; var generation: UUID; var revision: Int; var events: [PlannerEvent]; var hours: JSON; var day: String; var timeZone: TimeZone }
+    private static var cached: (key: Key, ring: TodayRing)?
+    static func ring(store: Store, events: [PlannerEvent], on now: Date) -> TodayRing {
+        let calendar = Calendar.current
+        let key = Key(store: ObjectIdentifier(store), account: store.userID, generation: store.workspaceGeneration, revision: store.taskRevision, events: events, hours: store.workingHoursDocument, day: TaskPlanner.dayKey(now, calendar: calendar), timeZone: calendar.timeZone)
+        if let cached, cached.key == key { return cached.ring }
+        let ring = DayPlan.todayRing(store.tasks, events: events, on: now, hours: store.workingHours, calendar: calendar)
+        cached = (key, ring)
+        return ring
     }
 }

@@ -897,6 +897,7 @@ struct WorkspaceView: View {
     @Environment(Workspace.self) private var workspace
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var printCommand = TaskPrintCommand()
+    @State private var listCommands = ListToolbarCommands()
     var body: some View {
         @Bindable var workspace = workspace
         GeometryReader { window in
@@ -920,6 +921,8 @@ struct WorkspaceView: View {
                 .id(workspace.section)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                // Outside the per-section identity: switching lists updates these items instead of recreating them.
+                .modifier(ListToolbar())
                 .modifier(InspectorPresentation())
             }
             .navigationSplitViewStyle(.prominentDetail)
@@ -971,6 +974,7 @@ struct WorkspaceView: View {
         }
         .modifier(KeyRouter())
         .environment(printCommand)
+        .environment(listCommands)
         .focusedSceneValue(\.taskfoldPrint, printCommand)
         .accessibilityIdentifier("nativeWorkspace")
     }
