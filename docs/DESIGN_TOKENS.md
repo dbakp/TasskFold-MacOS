@@ -83,7 +83,7 @@ Use `.continuous` style for every rounded rectangle.
 | `dateLater` | `textSecondary` |
 | `accentSecondary` | teal. Quick Add highlight for `#project` and `/section` |
 | `label` | purple. Quick Add highlight for `@label` |
-| `selectionFill` | accent at 0.14 opacity (light) / 0.22 opacity (dark). The selected row keeps primary text colour, never white on light grey. |
+| `selectionFill` | Mac: a selected row in the focused list is `Brand.crimsonFill` with white ink (white on #C8102E is 5.9:1; on the dark fill #E0284A 4.6:1); with focus elsewhere (the details popover, the sidebar, another window) it is ink at 0.06 (light) / 0.10 (dark) with ink text. iOS keeps accent at 0.14 (light) / 0.22 (dark) with primary text, since touch has no key focus. |
 | `hoverFill` (Mac only) | ink at 0.05 / 0.06: a hovered Today row, while its ring segment lifts |
 | `chipFill` (Mac only) | ink at 0.07 / 0.10: an inline chip such as the "30m" in the empty day's line |
 | `tooltip` / `onTooltip` (Mac only) | ink / ground: the "Drop to plan" tooltip over the day ring |

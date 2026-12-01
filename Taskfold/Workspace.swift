@@ -179,7 +179,11 @@ final class Workspace {
     var recentDestinations: [SidebarItem] = []
     @ObservationIgnored var scrollBookmarks: [String: ListScrollBookmark] = [:]
     var searchPresented = false
-    var inspectorShown: Bool { didSet { UserDefaults.standard.set(inspectorShown, forKey: "inspectorShown") } }
+    /// Shows a task's details (a popover anchored to its row, or a floating window) and the batch editor for several tasks.
+    @ObservationIgnored lazy var details = TaskDetailPresenter(workspace: self)
+    /// The task ids the list on screen shows, top to bottom; installed by the list so ⌘↓ and ⌘↑ can walk it.
+    @ObservationIgnored var visibleTaskOrder: (() -> [String])?
+    @ObservationIgnored var visibleTaskOrderOwner: UUID?
     /// Bumping these asks the matching text field to take focus.
     private var quickAddPresentation = CapturePresentationQueue()
     var quickAddFocusRequest = 0 {
@@ -278,7 +282,6 @@ final class Workspace {
         self.store = store
         let defaults = UserDefaults.standard
         section = SidebarItem(key: defaults.string(forKey: "macSection") ?? defaults.string(forKey: "defaultView") ?? "today")
-        inspectorShown = defaults.object(forKey: "inspectorShown") as? Bool ?? true
         calendarMode = CalendarMode(rawValue: defaults.string(forKey: "calendarMode") ?? "") ?? .week
         calendarDayPanel = defaults.bool(forKey: "mac.calendarDayPanel")
         if case .project(let id) = section, store.record("projects", id: id) == nil { section = .today }
@@ -286,6 +289,7 @@ final class Workspace {
     }
 
     func clearNavigationMemory() {
+        details.closeAll()
         quickAddPresentation.cancel()
         expandedTasks.removeAll()
         projectMembers.removeAll()
@@ -305,7 +309,6 @@ final class Workspace {
         quickAddManual = [:]
     }
 
-    var inspectorVisible: Bool { inspectorShown && (!selection.isEmpty || finderTaskID.flatMap { taskRecord($0) } != nil) }
     var actionSelection: Set<String> {
         if let id = finderTaskID, taskRecord(id) != nil { return [id] }
         return selection
@@ -321,7 +324,7 @@ final class Workspace {
             default: searchPresented = true
             }
         } else if finderOpenedTask {
-            titleFocusRequest += 1
+            if let id = finderTaskID { details.show(taskID: id) }
         } else if let window = finderReturnWindow, let responder = finderReturnResponder {
             window.makeFirstResponder(responder)
             if let range = finderReturnSelection, let editor = window.firstResponder as? NSTextView, NSMaxRange(range) <= (editor.string as NSString).length {
@@ -337,9 +340,8 @@ final class Workspace {
         selection = []
         finderTaskID = id
         finderOpenedTask = true
-        inspectorShown = true
         finderPresented = false
-        titleFocusRequest += 1
+        // The popover opens once the Finder sheet has gone (`finishFinderDismissal`).
     }
 
     var layout: Animation? { Motion.respecting(reduceMotion, Motion.layout) }
@@ -504,11 +506,11 @@ final class Workspace {
 
     // MARK: Task actions
 
+    /// Selects a task and shows its details in a popover anchored to its row (double-click, Return, ⌘E).
     func open(_ id: String) {
         finderTaskID = nil
         selection = [id]
-        inspectorShown = true
-        titleFocusRequest += 1
+        details.show(taskID: id)
     }
 
     /// External links need a list context that agrees with the task being inspected.

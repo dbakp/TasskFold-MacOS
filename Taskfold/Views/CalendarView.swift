@@ -148,20 +148,23 @@ struct CalendarView: View {
                         else { picker.pickerStyle(.segmented) }
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    Button { quickAddVisible = true } label: {
-                        Label { Text("New task") } icon: { Image(systemName: "plus").fontWeight(.semibold).foregroundStyle(Color.brandCrimson) }
-                    }.help("Add a task on the selected day (⌘N)").accessibilityIdentifier("addTask")
+                if #available(macOS 26.0, *) {
+                    ToolbarItem(placement: .primaryAction) {
+                        NewTaskToolbarButton(compact: windowWidth > 0 && windowWidth < NewTaskToolbarButton.roundWidth, help: "Add a task on the selected day (⌘N)") { quickAddVisible = true }
+                    }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .primaryAction) {
+                        NewTaskToolbarButton(compact: windowWidth > 0 && windowWidth < NewTaskToolbarButton.roundWidth, help: "Add a task on the selected day (⌘N)") { quickAddVisible = true }
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    // With a task selected this shows its inspector; otherwise it shows the selected day's panel.
-                    Button {
-                        if workspace.actionSelection.isEmpty { workspace.calendarDayPanel.toggle() } else { workspace.inspectorShown.toggle() }
-                    } label: { Label("Inspector", systemImage: "sidebar.trailing") }
-                    .help("Show or hide the inspector or the day panel (⌥⌘I)").accessibilityIdentifier("toggleInspector")
+                    // The calendar keeps a pane: the selected day's panel. A task opens in its popover (double-click, Return).
+                    Button { workspace.calendarDayPanel.toggle() } label: { Label(workspace.calendarDayPanel ? "Hide Day Panel" : "Show Day Panel", systemImage: "sidebar.trailing") }
+                        .help(workspace.calendarDayPanel ? "Hide the day panel (⌥⌘I)" : "Show the day panel (⌥⌘I)").accessibilityIdentifier("toggleDayPanel")
                 }
             }
         }
+
         .focusable()
         .focusEffectDisabled()
         .focused($calendarFocused)
