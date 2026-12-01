@@ -432,6 +432,7 @@ struct TaskListView: View {
                                 if scope != .completed && manualOrder  {
                                     DayEndRow(day: group.key, isEmpty: group.tasks.isEmpty, emptyText: "No tasks", releaseText: "Release to move here").selectionDisabled().listRowSeparator(.hidden)
                                 }
+                                if showsInlineAdd { InlineNewTaskRow { beginInlineAdd(groupKey: group.key) }.selectionDisabled().listRowSeparator(.hidden) }
                                 }
                             } header: { groupHeader(group) }
                         }
@@ -457,7 +458,8 @@ struct TaskListView: View {
             .background(QuietNativeSelection(estimatedRowHeight: 36))
             .frame(maxWidth: DS.Size.contentMaxWidth).frame(maxWidth: .infinity)
             .contextMenu(forSelectionType: String.self) { ids in contextMenu(ids) } primaryAction: { ids in
-                if let id = ids.first, ids.count == 1 { workspace.open(id) }
+                // Double-click or Return: one task opens its popover, several the batch editor.
+                if let id = ids.first, ids.count == 1 { workspace.open(id) } else if ids.count > 1 { workspace.selection = ids; workspace.details.showBatch() }
             }
             .onDeleteCommand { workspace.delete(workspace.selection) }
             .animation(layout, value: filtered.map(\.id))
@@ -482,9 +484,13 @@ struct TaskListView: View {
         .onAppear {
             printCommand.install(owner: printOwner, enabled: canPrint, action: { preparePrint() })
             toolbarCommands.install(owner: printOwner) { perform($0) }
+            workspace.visibleTaskOrder = { displayedTaskIDs }; workspace.visibleTaskOrderOwner = printOwner
         }
         .onChange(of: canPrint) { _, enabled in printCommand.update(owner: printOwner, enabled: enabled) }
-        .onDisappear { printCommand.remove(owner: printOwner); toolbarCommands.remove(owner: printOwner) }
+        .onDisappear {
+            printCommand.remove(owner: printOwner); toolbarCommands.remove(owner: printOwner)
+            if workspace.visibleTaskOrderOwner == printOwner { workspace.visibleTaskOrder = nil; workspace.visibleTaskOrderOwner = nil }
+        }
         .sheet(item: $printReview) { PrintReviewView(request: $0) }
         .alert("Could not prepare document", isPresented: Binding(get: { printFailure != nil }, set: { if !$0 { printFailure = nil } })) { Button("OK") { printFailure = nil } } message: { Text(printFailure ?? "") }
         .onChange(of: store.workspaceGeneration) { _, _ in printReview = nil; printFailure = nil; rowSwipe.cancel() }
@@ -598,6 +604,15 @@ struct TaskListView: View {
         default: return "Add a task to \(title)"
         }
     }
+    /// The "New task" row at the end of a list or section: Quick Add, filled in for that section or day.
+    private func beginInlineAdd(day: String? = nil, groupKey: String? = nil) {
+        captureSection = ""; captureProjectOverride = nil; captureDateOverride = nil
+        if let day { captureDateOverride = day == Workspace.Placement.evening ? Date() : Dates.parse(day) }
+        else if let groupKey, !projectID.isEmpty { captureSection = groupKey.split(separator: ":").last.map(String.init).flatMap { $0 == "none" ? nil : $0 } ?? "" }
+        quickAddVisible = true
+    }
+    /// Lists that take a new task in place: not Completed, a filter, Assigned to me, or a search's results.
+    private var showsInlineAdd: Bool { scope != .completed && !isSavedFilterScope && workspace.section != .assigned && workspace.search.isEmpty }
     private func revealQuickAdd() { captureSection = ""; captureDateOverride = nil; captureProjectOverride = nil; quickAddVisible = true }
 
     private var captureDate: Date? { captureDateOverride ?? (scope == .today ? Date() : scope == .upcoming ? Calendar.current.date(byAdding: .day, value: 1, to: Date()) : nil) }
@@ -698,6 +713,7 @@ struct TaskListView: View {
                     .onMove { DayDropHandling(workspace: workspace, day: key, tasks: tasks).move(from: $0, to: $1) }
                     .onInsert(of: [.taskfoldTask]) { DayDropHandling(workspace: workspace, day: key, tasks: tasks).insert(at: $0, providers: $1) }
                 DayEndRow(day: key, isEmpty: tasks.isEmpty, emptyText: "Nothing for this evening", releaseText: "Release to plan for this evening").selectionDisabled().listRowSeparator(.hidden)
+                if showsInlineAdd { InlineNewTaskRow { beginInlineAdd(day: key) }.selectionDisabled().listRowSeparator(.hidden) }
             }
         } header: { eveningHeader(tasks) }
     }
@@ -750,6 +766,7 @@ struct TaskListView: View {
                 .onMove { DayDropHandling(workspace: workspace, day: day, tasks: tasks).move(from: $0, to: $1) }
                 .onInsert(of: [.taskfoldTask]) { DayDropHandling(workspace: workspace, day: day, tasks: tasks).insert(at: $0, providers: $1) }
             DayEndRow(day: day, isEmpty: tasks.isEmpty).selectionDisabled().listRowSeparator(.hidden)
+            if showsInlineAdd { InlineNewTaskRow { beginInlineAdd(day: day) }.selectionDisabled().listRowSeparator(.hidden) }
         } header: { dayHeader(day, tasks, ring: ring) }
     }
     /// What a day header shows; the AppKit table also keys its measured height on it.
@@ -859,6 +876,7 @@ struct TaskListView: View {
                 AnyView(view().frame(minHeight: header ? 20 : nil).padding(header ? Self.appkitHeaderInsets : Self.appkitLineInsets))
             }))
         }
+        func addRow(_ id: String, _ action: @escaping () -> Void) { lines.append(AppKitListLine(id: "add:" + id, kind: .add, add: action)) }
         let signature = (dated ? "c" : "") + (dynamicTypeSize.isAccessibilitySize ? "a" : "") + (density == "compact" ? "" : "r")
         func rows(_ tasks: [Record], day: String) {
             for task in workspace.visibleTasks(tasks) {
@@ -897,6 +915,7 @@ struct TaskListView: View {
                     if !isCollapsed {
                         rows(tasks, day: key)
                         line("end:" + key, token: tasks.isEmpty ? "empty" : "") { DayEndRow(day: key, isEmpty: tasks.isEmpty, emptyText: "Nothing for this evening", releaseText: "Release to plan for this evening") }
+                        if showsInlineAdd { addRow(key) { beginInlineAdd(day: key) } }
                     }
                 } else if let run = runs[group.0] {
                     if let text = run { let first = group.0; line("quiet:" + first, token: text) { quietRunLine(text, first: first) } }
@@ -907,6 +926,7 @@ struct TaskListView: View {
                     line("header:" + day, .header, token: "\(text.name)|\(text.detail)|\(text.open)|\(dayOff)|\(ring?.segments.isEmpty == false)") { dayHeader(day, tasks, ring: ring) }
                     rows(tasks, day: day)
                     line("end:" + day, token: tasks.isEmpty ? "empty" : "") { DayEndRow(day: day, isEmpty: tasks.isEmpty) }
+                    if showsInlineAdd { addRow(day) { beginInlineAdd(day: day) } }
                 }
             }
         } else {
@@ -922,6 +942,7 @@ struct TaskListView: View {
                     let key = group.key, empty = group.tasks.isEmpty
                     line("end:" + key, token: empty ? "empty" : "") { DayEndRow(day: key, isEmpty: empty, emptyText: "No tasks", releaseText: "Release to move here") }
                 }
+                if showsInlineAdd { let key = group.key; addRow(key) { beginInlineAdd(groupKey: key) } }
             }
         }
         return lines
@@ -1012,6 +1033,7 @@ struct TaskListView: View {
             Button("New Task") { revealQuickAdd() }
         } else {
             if tasks.count == 1, let task = tasks.first { Button("Edit “\(task.title)”") { workspace.open(task.id) } }
+            if tasks.count > 1 { Button("Edit \(tasks.count) Tasks…") { workspace.selection = targets; workspace.details.showBatch() }.accessibilityIdentifier("editTasks") }
             Button(tasks.allSatisfy(\.completed) ? "Reopen" : "Complete") { workspace.toggle(targets) }.disabled(!tasks.allSatisfy(TaskKind.mayComplete))
             Divider()
             Menu("Reschedule") {
@@ -1365,16 +1387,95 @@ private struct OverdueHeader: View {
     func send(_ command: Command) { handler?(command) }
 }
 
-/// The list's toolbar: View ⌄, New task and the inspector beside the search field (design review mac-r1). Everything else
-/// is in the View menu here, the menu bar (File, Task, View, Window) and the sidebar foot. Applied outside the detail
-/// column's per-section identity, so its items are updated, not recreated, when the section changes.
+/// The "New task" line at the end of a list or section in the SwiftUI List (the AppKit table draws its own, `AppKitAddCell`).
+struct InlineNewTaskRow: View {
+    let action: () -> Void
+    @State private var hovering = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: DS.Space.s) {
+                Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.brandCrimson).frame(width: DS.Space.xxxl)
+                Text("New task").foregroundStyle(DS.Palette.textSecondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, DS.Space.xs).frame(minHeight: DS.Size.rowMinHeight).contentShape(.rect)
+            .background(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(hovering ? DS.Palette.hoverFill : Color.clear))
+        }
+        .buttonStyle(.plain).onHover { hovering = $0 }.pointerStyle(.link)
+        .accessibilityLabel("New task").accessibilityIdentifier("addTaskInline")
+    }
+}
+
+/// The labelled "+ New Task" capsule (design review mac-task-ui, B1): crimson text on a light crimson tint, one primary
+/// action. Under `roundWidth` points of window it is a round "+" (never the overflow menu).
+struct NewTaskToolbarButton: View {
+    /// Below this window width the capsule becomes a round "+".
+    static let roundWidth: CGFloat = 700
+    let compact: Bool
+    var help = "New task (⌘N)"
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            if compact { Image(systemName: "plus").fontWeight(.semibold).accessibilityLabel("New Task") }
+            else { Label("New Task", systemImage: "plus").labelStyle(.titleAndIcon) }
+        }
+        .buttonStyle(NewTaskCapsuleStyle(round: compact))
+        .help(help).accessibilityIdentifier("addTask")
+    }
+}
+
+private struct NewTaskCapsuleStyle: ButtonStyle {
+    let round: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(.body, weight: .semibold))
+            .foregroundStyle(Color(brand: Brand.crimsonOnTint))
+            .padding(.horizontal, round ? 0 : DS.Space.m).padding(.vertical, DS.Space.xs)
+            .frame(width: round ? 28 : nil, height: 28)
+            .background(Capsule().fill(Color(brand: Brand.crimson, opacity: configuration.isPressed ? 0.20 : 0.12, darkOpacity: configuration.isPressed ? 0.28 : 0.18)))
+            .contentShape(Capsule())
+    }
+}
+
+/// The Details (ⓘ) button at the trailing edge: it opens the details popover for the selection (the batch editor for
+/// several tasks, with the count on a badge), dimmed while nothing is selected. It is no longer a pane toggle.
+private struct DetailsToolbarButton: View {
+    @Environment(Workspace.self) private var workspace
+    var body: some View {
+        let count = workspace.actionSelection.count
+        let details = workspace.details
+        Toggle(isOn: Binding(get: { details.isShown }, set: { on in if on { details.showSelection() } else { details.close() } })) {
+            Label("Details", systemImage: "info.circle")
+        }
+        .toggleStyle(.button)
+        .disabled(count == 0)
+        .background(DetailsAnchor(presenter: details))
+        .overlay(alignment: .topTrailing) {
+            if count > 1 {
+                Text("\(count)").font(.system(size: 9, weight: .bold).monospacedDigit()).foregroundStyle(Color(brand: Brand.onCrimsonFill))
+                    .padding(.horizontal, 4).frame(minWidth: 14, minHeight: 14)
+                    .background(Capsule().fill(DS.Palette.accentFill)).offset(x: 4, y: -4).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .help(count == 0 ? "Select a task to see its details" : "Show details (⌥⌘I)")
+        .accessibilityLabel(count > 1 ? "Details, \(count) tasks" : "Details").accessibilityIdentifier("detailsButton")
+    }
+}
+
+/// The list's toolbar: View ⌄, the search field, the labelled New Task capsule and Details at the trailing edge (design
+/// review mac-task-ui). Everything else is in the View menu here, the menu bar (File, Task, View, Window) and the sidebar
+/// foot. Applied outside the detail column's per-section identity, so its items are updated, not recreated, when the
+/// section changes.
 struct ListToolbar: ViewModifier {
     @Environment(Workspace.self) private var workspace
     @Environment(ListToolbarCommands.self) private var commands
+    /// The window's width; under `NewTaskToolbarButton.roundWidth` the New Task capsule is a round "+".
+    var windowWidth: CGFloat = 0
     /// Sections shown by `TaskListView`; the others bring their own toolbars.
     static func showsList(_ section: SidebarItem) -> Bool { section != .someday && section != .habits && section != .calendar }
     func body(content: Content) -> some View {
         let list = Self.showsList(workspace.section)
+        let compact = windowWidth > 0 && windowWidth < NewTaskToolbarButton.roundWidth
         content
             .toolbar {
                 if list {
@@ -1385,16 +1486,14 @@ struct ListToolbar: ViewModifier {
                         ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
                     }
                     ToolbarItem(placement: .primaryAction) { ListViewOptionsMenu(scope: workspace.scope, preferenceKey: workspace.section.key) }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { commands.send(.newTask) } label: {
-                            Label { Text("New task") } icon: { Image(systemName: "plus").fontWeight(.semibold).foregroundStyle(Color.brandCrimson) }
-                        }
-                        .help("New task (⌘N)").accessibilityIdentifier("addTask")
+                    if #available(macOS 26.0, *) {
+                        DefaultToolbarItem(kind: .search, placement: .primaryAction)
+                        // The capsule draws its own tint, so the system's shared glass behind it is off.
+                        ToolbarItem(placement: .primaryAction) { NewTaskToolbarButton(compact: compact) { commands.send(.newTask) } }.sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .primaryAction) { NewTaskToolbarButton(compact: compact) { commands.send(.newTask) } }
                     }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { workspace.inspectorShown.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
-                            .help("Show or hide the inspector (⌥⌘I)").accessibilityIdentifier("toggleInspector")
-                    }
+                    ToolbarItem(placement: .primaryAction) { DetailsToolbarButton() }
                 }
             }
             .toolbar(removing: list ? .title : nil)

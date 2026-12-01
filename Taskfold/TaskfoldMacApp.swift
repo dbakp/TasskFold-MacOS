@@ -362,7 +362,7 @@ struct TaskfoldCommands: Commands {
             Button("Calendar") { workspace.section = .calendar }.keyboardShortcut("4", modifiers: .command)
             Button("All Tasks") { workspace.section = .all }.keyboardShortcut("5", modifiers: .command)
             Divider()
-            Button(workspace.inspectorShown ? "Hide Inspector" : "Show Inspector") { workspace.inspectorShown.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
+            Button(workspace.details.isShown ? "Hide Details" : "Show Details") { workspace.details.toggleFromToolbar() }.keyboardShortcut("i", modifiers: [.command, .option]).disabled(workspace.actionSelection.isEmpty && !workspace.details.isShown)
             Button(workspace.calendarDayPanel ? "Hide Day Panel" : "Show Day Panel") { workspace.calendarDayPanel.toggle() }.disabled(workspace.section != .calendar)
             Divider()
             // ⌃⌘ rather than ⌥⌘: ⌥⌘1 to ⌥⌘4 already set a task's priority.

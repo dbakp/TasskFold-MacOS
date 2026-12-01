@@ -420,7 +420,6 @@ enum DayRingFixture {
         store.setViewValue(.today, field: "include_completed", value: .bool(frame != "f"))
         store.setViewValue(.today, field: "sort_by", value: .string("manual"))
         workspace.section = .today
-        workspace.inspectorShown = false
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1200))
             switch frame {

@@ -3,62 +3,15 @@ import UniformTypeIdentifiers
 import QuickLook
 import AppKit
 
-/// The trailing inspector: edits the selected task in place and saves as you go. Only fields changed here are
-/// merged, so concurrent sync changes to untouched fields survive, exactly like the iOS editor's save.
-struct TaskInspector: View {
-    @Environment(Store.self) private var store
-    @Environment(Workspace.self) private var workspace
-    var body: some View {
-        Group {
-            if let task = workspace.primaryTask {
-                TaskInspectorForm(taskID: task.id).id(task.id).transition(.panelReveal(distance: 24))
-            } else if workspace.selection.count > 1 {
-                MultiSelectionInspector(count: workspace.selection.count)
-            } else {
-                ContentUnavailableView {
-                    Label("No task selected", systemImage: "sidebar.trailing")
-                } description: {
-                    Text("Select a task to see and edit its details here.")
-                }
-            }
-        }
-        .animation(Transitions.Ease.smoothOut(Transitions.Duration.slow), value: workspace.primaryTask?.id)
-        .accessibilityIdentifier("inspector")
-    }
-}
-
-struct MultiSelectionInspector: View {
-    @Environment(Store.self) private var store
-    @Environment(Workspace.self) private var workspace
-    let count: Int
-    var body: some View {
-        Form {
-            Section {
-                Text("\(count) tasks selected").font(.headline)
-                Text("Changes apply to every selected task as one undoable step.").font(.callout).foregroundStyle(.secondary)
-            }
-            Section("Actions") {
-                Button(workspace.selection.allSatisfy { workspace.taskRecord($0)?.completed == true } ? "Reopen" : "Complete", systemImage: "checkmark.circle") { workspace.toggle(workspace.selection) }.disabled(!workspace.selection.allSatisfy { workspace.taskRecord($0).map(TaskKind.mayComplete) == true })
-                Menu("Reschedule") {
-                    Button("Today") { workspace.reschedule(workspace.selection, to: Dates.day(Date()), label: "today") }
-                    Button("Tomorrow") { workspace.reschedule(workspace.selection, to: Dates.day(Calendar.current.date(byAdding: .day, value: 1, to: Date())!), label: "tomorrow") }
-                    Button("Next Week") { if let day = store.datePhraseDay("next week") { workspace.reschedule(workspace.selection, to: Dates.day(day), label: "next week") } }.disabled(store.datePhrasePreferences == nil)
-                    Divider()
-                    Button("Remove Date") { workspace.reschedule(workspace.selection, to: nil, label: "") }
-                }
-                Button("Edit Deadlines…", systemImage: "flag.checkered") { workspace.editDeadlines(workspace.selection) }.accessibilityIdentifier("bulkDeadlines")
-                if store.hasSharedTaskSelection(workspace.selection) { Button("Assign Shared Tasks…", systemImage: "person.crop.circle.badge.checkmark") { workspace.assignSharedSelection(workspace.selection) }.accessibilityIdentifier("bulkAssignShared") }
-                Button("Edit Estimates…", systemImage: "hourglass") { workspace.editEstimates(workspace.selection) }.accessibilityIdentifier("bulkEstimates")
-                Menu("Move to") {
-                    Button("Inbox") { workspace.move(workspace.selection, toProject: "") }
-                    ForEach(store.projects) { project in Button(project.name) { workspace.move(workspace.selection, toProject: project.id) } }
-                }
-                Menu("Priority") { ForEach(1...4, id: \.self) { n in Button(n == 4 ? "None" : "Priority \(n)") { workspace.setPriority(workspace.selection, n) } } }
-                Button("Duplicate", systemImage: "doc.on.doc") { workspace.duplicate(workspace.selection) }
-                Button("Delete", systemImage: "trash", role: .destructive) { workspace.delete(workspace.selection) }
-            }
-        }.formStyle(.grouped)
-    }
+/// Where a task's details are shown: the popover anchored to its row (or the batch editor), or a floating window.
+/// Nothing else sets these, so a form hosted elsewhere (a capture, a test) behaves as before.
+enum TaskDetailPresentation { case popover, window }
+private struct TaskDetailPresentationKey: EnvironmentKey { static let defaultValue: TaskDetailPresentation? = nil }
+private struct TaskDetailMeasureKey: EnvironmentKey { static let defaultValue: ((CGFloat) -> Void)? = nil }
+extension EnvironmentValues {
+    var taskDetailPresentation: TaskDetailPresentation? { get { self[TaskDetailPresentationKey.self] } set { self[TaskDetailPresentationKey.self] = newValue } }
+    /// The popover asks its content how tall it wants to be (scrolling content and the pinned footer, together).
+    var taskDetailMeasure: ((CGFloat) -> Void)? { get { self[TaskDetailMeasureKey.self] } set { self[TaskDetailMeasureKey.self] = newValue } }
 }
 
 struct TaskInspectorForm: View {
@@ -71,6 +24,11 @@ struct TaskInspectorForm: View {
     let taskID: String
     var admission: TaskEditorAdmission? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.taskDetailPresentation) private var presentation
+    @Environment(\.taskDetailMeasure) private var measureDetail
+    @State private var contentHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
+    @State private var showAllComments = false
     @State private var creationFinished = false
     @State private var discardCreation = false
     @State private var creationFailure: String?
@@ -266,6 +224,7 @@ struct TaskInspectorForm: View {
                     }
                     .padding(DS.Space.l)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0; measureDetail?($0 + footerHeight) }
                 }
                 .onChange(of: projectFailureReveal) { _, _ in
                     guard projectChangeFailure != nil else { return }
@@ -276,6 +235,7 @@ struct TaskInspectorForm: View {
                 }
             }
             footer
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0; measureDetail?(contentHeight + $0) }
         }
     }
 
@@ -299,6 +259,11 @@ struct TaskInspectorForm: View {
                     .onChange(of: titleFocused) { _, focused in if !focused { finishTitleWhenUnfocused() } }
                     .accessibilityIdentifier("taskTitle")
                     .referenceCompletions(text: text("title"), selection: $titleSelection, choices: $referenceChoices, declined: $declined, context: workspace.quickEntryContext(project: workspace.assignmentProject(draft, contextID: taskID)), focused: titleFocused, task: draft, excluded: quickExclusions, onChoose: { applyReferenceChoices(); titleFocused = true }, submit: { applySuggestions(); saveNow() }, submitsFromKeyboard: true)
+                if presentation == .popover, !isCreating {
+                    Button { if saveNow() { workspace.details.detach() } } label: { Image(systemName: "arrow.up.forward.app").foregroundStyle(DS.Palette.textSecondary) }
+                        .buttonStyle(.plain).pointerStyle(.link).help("Open in a window (⌘O)").accessibilityLabel("Open in a window").accessibilityIdentifier("taskDetachWindow")
+                        .padding(.top, DS.Space.xxs)
+                }
                 moreMenu
             }
             if rowsMode, let parent = store.parent(of: taskID) {
@@ -755,7 +720,10 @@ struct TaskInspectorForm: View {
         // The comment field is always there on a personal task (mac-r2 IQ-6); shared tasks show comments only once they exist.
         if count > 0 || revealed.contains("comments") || !comment.isEmpty || !isTeamTask {
         block("comments", "Comments", summary: count > 0 ? "\(count)" : nil) {
-            ForEach(Array(draft["comments"].list.enumerated()), id: \.offset) { index, value in
+            // The popover shows the latest two; "Show all" lists the thread.
+            let thread = Array(draft["comments"].list.enumerated())
+            let visible = showAllComments || thread.count <= 2 ? thread : Array(thread.suffix(2))
+            ForEach(visible, id: \.offset) { index, value in
                 let row = Record(value.object)
                 VStack(alignment: .leading, spacing: DS.Space.xs) {
                     HStack {
@@ -769,6 +737,11 @@ struct TaskInspectorForm: View {
                             .buttonStyle(.plain).help("Open attachment").accessibilityIdentifier("commentImageAttachment")
                     }
                 }
+            }
+            if visible.count < thread.count {
+                Button("Show all \(thread.count)") { showAllComments = true }
+                    .buttonStyle(.plain).font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textSecondary).pointerStyle(.link)
+                    .accessibilityIdentifier("showAllComments")
             }
             VStack(alignment: .leading, spacing: DS.Space.xs + DS.Space.xxs) {
                 CommentEditor(text: $comment, focusRequest: fieldRequest?.field == .comment ? fieldRequest : nil, pasteImage: { data in
@@ -813,13 +786,20 @@ struct TaskInspectorForm: View {
                 Spacer()
                 if isCreating { Text("Added when you choose Add task").font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textTertiary).accessibilityIdentifier("inspectorAutosaveHint") }
                 else if let created = ISO8601DateFormatter().date(from: draft.string("created_at")) {
-                    Text("Created " + created.formatted(.dateTime.day().month(.abbreviated))).font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textTertiary)
+                    Text((presentation == nil ? "" : (draft == original ? "Saved · " : "Saving… · ")) + "Created " + created.formatted(.dateTime.day().month(.abbreviated))).font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textTertiary)
                         .help(created.formatted(date: .complete, time: .shortened))
                 }
             }
         }
         .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.s)
         .overlay(alignment: .top) { Divider().padding(.horizontal, DS.Space.l) }
+    }
+    /// The popover opens with the caret at the end of the title, so typing adds to it and ⌘↓ / ⌘↑ walk the list.
+    private func focusTitleAtEnd() {
+        DispatchQueue.main.async {
+            titleFocused = true
+            titleSelection = TextSelection(insertionPoint: draft.title.endIndex)
+        }
     }
     private var editingBody: some View {
         detailContent
@@ -833,7 +813,7 @@ struct TaskInspectorForm: View {
             } catch { store.error = error.localizedDescription }
         }
         .quickLookPreview($preview)
-        .onAppear { workspaceBinding = admission?.workspace ?? WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration); editingGeneration = currentGeneration; sourceRoot=admission?.source.root ?? store.record("tasks",id:taskID); if !teamDraftCaptured { teamDraftCaptured = true; if let admission { teamDraft = admission.teamDraft } else { teamDraft = sourceRoot.flatMap { try? store.captureTeamTaskEditor($0) } } }; load();sourceContext=admission?.source ?? TaskEditorSourceContext(record:draft,root:sourceRoot); if recoverySession==nil {do {recoverySession=try store.beginEditorSession(original)} catch {sessionFailure=error.localizedDescription}}; if draft.title.isEmpty { titleFocused = true } }
+        .onAppear { workspaceBinding = admission?.workspace ?? WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration); editingGeneration = currentGeneration; sourceRoot=admission?.source.root ?? store.record("tasks",id:taskID); if !teamDraftCaptured { teamDraftCaptured = true; if let admission { teamDraft = admission.teamDraft } else { teamDraft = sourceRoot.flatMap { try? store.captureTeamTaskEditor($0) } } }; load();sourceContext=admission?.source ?? TaskEditorSourceContext(record:draft,root:sourceRoot); if recoverySession==nil {do {recoverySession=try store.beginEditorSession(original)} catch {sessionFailure=error.localizedDescription}}; if draft.title.isEmpty { titleFocused = true } else if presentation == .popover { focusTitleAtEnd() } }
         .task(id: suggestions?.updates["project_id"]?.text ?? workspace.assignmentProject(draft, contextID: taskID)) { if !isTeamTask { _ = try? await store.refreshProjectMembers(suggestions?.updates["project_id"]?.text ?? workspace.assignmentProject(draft, contextID: taskID)) } }
         .onChange(of: workspace.titleFocusRequest) { _, _ in titleFocused = true }
         .environment(\.inspectorFieldRequest, fieldRequest)

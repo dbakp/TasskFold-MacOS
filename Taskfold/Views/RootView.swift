@@ -297,15 +297,36 @@ struct RootView: View {
         if let value = option("calendar-mode"), let mode = CalendarMode(rawValue: value) { workspace.calendarMode = mode }
         if let value = option("appearance") { NSApp.appearance = NSAppearance(named: value == "dark" ? .darkAqua : .aqua) }
         if let title = option("select-title") {
-            Task { try? await Task.sleep(for: .seconds(1)); if let task = store.tasks.first(where: { $0.title == title }) { workspace.selection = [task.id]; workspace.inspectorShown = true } }
+            Task { try? await Task.sleep(for: .seconds(1)); if let task = store.tasks.first(where: { $0.title == title }) { workspace.selection = [task.id]} }
         }
         if let path = option("capture") {
             Task {
                 try? await Task.sleep(for: .seconds(3))
-                if arguments.contains("--capture-inspector") {
-                    // The split view's inspector column renders blank offscreen, so host the inspector alone.
-                    let host = NSHostingView(rootView: TaskInspector().environment(store).environment(workspace).frame(width: 340, height: 860).background(Color(nsColor: .windowBackgroundColor)))
-                    let panel = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 340, height: 860), styleMask: [.borderless], backing: .buffered, defer: false)
+                if let mode = option("capture-details") {
+                    // Frames D1–D5 of the Mac task design review, as the real windows: the main window with the details popover
+                    // (or the batch editor) over it. --capture-details=empty|selected|popover|batch with --select-title=A or
+                    // --select-titles=A|B, --window-width=N (D5 is 640); the PNG is the composite of the app's own windows.
+                    guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 400 }) else { NSApp.terminate(nil); return }
+                    window.setContentSize(NSSize(width: option("window-width").flatMap(Double.init) ?? 1280, height: 800))
+                    window.center(); NSApp.activate(); window.makeKeyAndOrderFront(nil)
+                    try? await Task.sleep(for: .seconds(1.2))
+                    let titles = (option("select-titles") ?? option("select-title") ?? "").split(separator: "|").map(String.init)
+                    let ids = titles.compactMap { title in store.tasks.first(where: { $0.title == title })?.id }
+                    if let table = DebugCapture.taskTable(in: window) { window.makeFirstResponder(table) }
+                    if mode != "empty" { workspace.selection = Set(ids) }
+                    try? await Task.sleep(for: .seconds(0.6))
+                    if mode == "popover", let id = ids.first { workspace.open(id) }
+                    if mode == "batch" { workspace.details.showBatch() }
+                    try? await Task.sleep(for: .seconds(Double(option("details-wait") ?? "1.5") ?? 1.5))
+                    if let key = option("details-keys") { DebugCapture.sendKey(key) ; try? await Task.sleep(for: .seconds(0.8)) }
+                    let shown = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0 !== window && $0.frame.width > 200 }
+                    if let png = DebugCapture.screenComposite([window] + shown) {
+                        try? png.write(to: path.hasPrefix("/") ? URL(fileURLWithPath: path) : FileManager.default.temporaryDirectory.appending(path: path))
+                    }
+                } else if arguments.contains("--capture-inspector") {
+                    // The task's details hosted alone: the popover's content.
+                    let host = NSHostingView(rootView: TaskInspectorForm(taskID: workspace.selection.first ?? store.tasks.first?.id ?? "").environment(\.taskDetailPresentation, .popover).environment(store).environment(workspace).frame(width: 440, height: 760).background(Color(nsColor: .windowBackgroundColor)))
+                    let panel = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: 440, height: 760), styleMask: [.borderless], backing: .buffered, defer: false)
                     panel.appearance = NSApp.appearance; panel.contentView = host; panel.orderBack(nil)
                     try? await Task.sleep(for: .seconds(1.5))
                     if let png = DebugCapture.image(of: host).tiffRepresentation.flatMap({ NSBitmapImageRep(data: $0) })?.representation(using: .png, properties: [:]) {
@@ -492,7 +513,6 @@ struct RootView: View {
             if !arguments.contains("--invitation-link-fixture") && !arguments.contains("--keep-invitation-route") { pendingInvitations = false }
             store.startLocal(persist: false)
             workspace.section = .today
-            workspace.inspectorShown = true
             if arguments.contains("--day-drag-fixture") {
                 store.snapshot = Snapshot()
                 for scope in ["today", "inbox", "upcoming", "all"] {
@@ -609,7 +629,7 @@ struct RootView: View {
             store.snapshot = Snapshot.deadlineFixture(user: store.userID); workspace.section = .inbox; try? store.persist()
         }
         if arguments.contains("--uitesting") && arguments.contains("--reminder-route-testing") {
-            store.startLocal(persist: false); store.seedReminderRouteFixture(); workspace.section = .today; workspace.inspectorShown = false
+            store.startLocal(persist: false); store.seedReminderRouteFixture(); workspace.section = .today
         }
         if arguments.contains("--uitesting") && arguments.contains("--reminder-fixture") {
             store.startLocal(persist: false); store.dailyBackupsEnabled = false; store.disableNotifications()
@@ -653,12 +673,12 @@ struct RootView: View {
             FixtureDefaults.set("manual", forKey: "mac.view.project:\(ChildRowsFixture.project).sortBy")
             workspace.section = .project(ChildRowsFixture.project)
         }
-        if arguments.contains("--pinned-notes-seed") { store.startLocal(persist: false); store.seedPinnedNotesFixture(); workspace.section = .inbox; workspace.inspectorShown = false }
-        if arguments.contains("--project-pulse-seed") { store.startLocal(persist: false); store.seedProjectPulseFixture(); workspace.section = .inbox; workspace.inspectorShown = false }
+        if arguments.contains("--pinned-notes-seed") { store.startLocal(persist: false); store.seedPinnedNotesFixture(); workspace.section = .inbox }
+        if arguments.contains("--project-pulse-seed") { store.startLocal(persist: false); store.seedProjectPulseFixture(); workspace.section = .inbox }
         if arguments.contains("--focus-session-seed") {
-            store.startLocal(persist: false); store.seedFocusSessionFixture(); workspace.section = .inbox; workspace.inspectorShown = false
+            store.startLocal(persist: false); store.seedFocusSessionFixture(); workspace.section = .inbox
         }
-        if arguments.contains("--inbox-review-seed") { store.startLocal(persist: false); store.seedInboxReviewFixture(); workspace.section = .inbox; workspace.inspectorShown = false }
+        if arguments.contains("--inbox-review-seed") { store.startLocal(persist: false); store.seedInboxReviewFixture(); workspace.section = .inbox }
         if arguments.contains("--capacity-widget-seed") { store.startLocal(persist: false); store.seedCapacityWidgetFixture(); workspace.section = .today }
         if arguments.contains("--completion-cycle-fixture") { store.startLocal(persist: false); store.seedCompletionCycleFixture(); workspace.section = .today }
         if arguments.contains("--widget-action-seed") { store.startLocal(persist: false); store.seedWidgetActionFixture(); workspace.section = .today }
@@ -862,36 +882,6 @@ struct ToolbarSearch: ViewModifier {
     }
 }
 
-/// The task inspector beside the detail column. Reading the selection here rather than in WorkspaceView
-/// means choosing a task no longer re-renders the split view, its sidebar and its detail column.
-private struct InspectorPresentation: ViewModifier {
-    @Environment(Workspace.self) private var workspace
-    func body(content: Content) -> some View {
-        // Read during body evaluation so selection invalidates the inspector's
-        // presentation. A read only inside Binding.get can leave it stale.
-        let inspectorVisible = workspace.inspectorVisible
-        let inspectorSelection = workspace.actionSelection
-        content
-            .inspector(isPresented: Binding(get: { inspectorVisible }, set: { shown in
-                // Automatic hiding for an empty selection is not a user preference change.
-                if !workspace.actionSelection.isEmpty { workspace.inspectorShown = shown }
-            })) {
-                TaskInspector()
-                    .id(inspectorSelection)
-                    .inspectorColumnWidth(min: 270, ideal: 310, max: 460)
-            }
-            // The column opens and closes without the slide. While it animated, AppKit kept the task table in a live
-            // resize; a section switch in that window dismantled the List mid-resize, AppKit then configured rows of a
-            // list SwiftUI had already torn down, and the app crashed ("No Observable object of type Store found", or
-            // a ViewListTree assertion). 250 rapid switches with selections crashed within 2 before; none crash now.
-            // Only the update that shows or hides the column is affected; other animations are unchanged.
-            .transaction(value: inspectorVisible) { transaction in
-                transaction.animation = nil
-                transaction.disablesAnimations = true
-            }
-    }
-}
-
 struct WorkspaceView: View {
     @Environment(Store.self) private var store
     @Environment(Workspace.self) private var workspace
@@ -914,7 +904,7 @@ struct WorkspaceView: View {
                         // Use the window budget, including space for the expanded sidebar, so
                         // toggling it cannot trigger a second calendar layout mid-transition.
                         // The day panel is hidden by default: the week already shows the day (owner decision 6).
-                        CalendarView(showsDayPanel: workspace.calendarDayPanel && window.size.width >= (workspace.inspectorVisible ? 1550 : 1240), windowWidth: window.size.width)
+                        CalendarView(showsDayPanel: workspace.calendarDayPanel && window.size.width >= 1240, windowWidth: window.size.width)
                     }
                     else { TaskListView(scope: workspace.scope, preferenceKey: workspace.section.key) }
                 }
@@ -922,8 +912,7 @@ struct WorkspaceView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 // Outside the per-section identity: switching lists updates these items instead of recreating them.
-                .modifier(ListToolbar())
-                .modifier(InspectorPresentation())
+                .modifier(ListToolbar(windowWidth: window.size.width))
             }
             .navigationSplitViewStyle(.prominentDetail)
             .navigationTitle(workspace.navigationTitle)
@@ -998,6 +987,39 @@ enum FixtureDefaults {
 }
 
 enum DebugCapture {
+    /// The task table in a window, for fixtures that need the list to be first responder.
+    @MainActor static func taskTable(in window: NSWindow) -> NSTableView? {
+        func tables(_ view: NSView) -> [NSTableView] { (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables) }
+        return window.contentView.flatMap { tables($0).first { $0.accessibilityIdentifier() == "taskList" } }
+    }
+    /// Sends a key to the app's key window from inside the app, for fixtures: "cmd-down", "cmd-up", "esc".
+    @MainActor static func sendKey(_ key: String) {
+        let codes: [String: (UInt16, NSEvent.ModifierFlags)] = ["cmd-down": (125, .command), "cmd-up": (126, .command), "esc": (53, [])]
+        guard let (code, flags) = codes[key], let window = NSApp.keyWindow,
+              let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code) else { return }
+        NSApp.sendEvent(event)
+    }
+    /// The app's own windows as the screen shows them (popovers, toolbar glass and materials included), composited in place.
+    /// `CGWindowListCreateImage` is hidden from the SDK but still answers for an app's own windows.
+    @MainActor static func screenComposite(_ windows: [NSWindow]) -> Data? {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let capture = unsafeBitCast(symbol, to: Capture.self)
+        var union = NSRect.null
+        for window in windows { union = union.union(window.frame) }
+        let scale: CGFloat = 2
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(union.width * scale), pixelsHigh: Int(union.height * scale), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
+        for window in windows {
+            // kCGWindowListOptionIncludingWindow (8); kCGWindowImageBoundsIgnoreFraming (1) | kCGWindowImageBestResolution (8).
+            guard let image = capture(.null, 8, UInt32(window.windowNumber), 9)?.takeRetainedValue() else { continue }
+            let target = NSRect(x: (window.frame.minX - union.minX) * scale, y: (window.frame.minY - union.minY) * scale, width: window.frame.width * scale, height: window.frame.height * scale)
+            context.cgContext.draw(image, in: target)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
+    }
     /// A view hosted alone in an offscreen window renders upside down through `layer.render`; this returns it upright as PNG data.
     @MainActor static func upright(_ root: NSView) -> Data? {
         guard let tiff = image(of: root).tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let cg = rep.cgImage,
