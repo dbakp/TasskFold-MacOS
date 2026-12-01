@@ -10,6 +10,7 @@ struct KeyRouter: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear {
+                _ = workspace.details // starts noting clicks, so a double-click on any surface can anchor the popover
                 guard monitor == nil else { return }
                 monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in handle(event) ? nil : event }
             }
@@ -26,9 +27,12 @@ struct KeyRouter: ViewModifier {
             guard !workspace.actionSelection.isEmpty else { return false }
             workspace.toggle(workspace.actionSelection); return true
         case 36, 76: // Return, Enter
+            // One task opens its popover; several open the batch editor, pointing at the Details button.
+            if workspace.actionSelection.count > 1 { workspace.details.showBatch(); return true }
             guard workspace.actionSelection.count == 1, let id = workspace.actionSelection.first else { return false }
             workspace.open(id); return true
-        case 53: // Escape
+        case 53: // Escape: closes an open popover first (the batch editor does not take key focus), then clears the selection
+            if workspace.details.isShown { workspace.details.close(); return true }
             guard !workspace.actionSelection.isEmpty else { return false }
             workspace.finderTaskID = nil; workspace.selection = []; return true
         default: return false

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// One line of the AppKit task list. Task lines are drawn by `AppKitTaskCell`; headers, empty states and drop strips
 /// keep their SwiftUI views, hosted in a reused cell (there are only a few per list).
 struct AppKitListLine {
-    enum Kind: Equatable { case task, header, spacer }
+    enum Kind: Equatable { case task, header, spacer, add }
     let id: String
     let kind: Kind
     var task: Record? = nil
@@ -16,6 +16,8 @@ struct AppKitListLine {
     /// A blank line of this height, drawn by nothing.
     var blank: CGFloat? = nil
     var content: (() -> AnyView)? = nil
+    /// An inline "New task" line: what a click starts.
+    var add: (() -> Void)? = nil
     var taskID: String? { task?.id }
 }
 
@@ -94,6 +96,59 @@ final class AppKitHostCell: NSTableCellView {
 final class AppKitBlankCell: NSView {
     static let reuse = NSUserInterfaceItemIdentifier("taskfold.appkitBlankLine")
     override func isAccessibilityElement() -> Bool { false }
+}
+
+/// The "New task" line at the end of a list or section (design review mac-task-ui, B1): a crimson plus and a secondary
+/// label, 32 pt tall, a hover fill. It is not a task: the table never selects it.
+final class AppKitAddCell: NSView {
+    static let reuse = NSUserInterfaceItemIdentifier("taskfold.appkitAddLine")
+    static let height: CGFloat = 32
+    var action: (() -> Void)?
+    private var hovering = false { didSet { needsDisplay = true } }
+    private var pressing = false { didSet { needsDisplay = true } }
+    private var tracking: NSTrackingArea?
+    override var isFlipped: Bool { true }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        identifier = Self.reuse
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("New task")
+        setAccessibilityIdentifier("addTaskInline")
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area); tracking = area
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func mouseDown(with event: NSEvent) { pressing = true }
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        pressing = false
+        if inside { action?() }
+    }
+    override func accessibilityPerformPress() -> Bool { action?(); return action != nil }
+    override func draw(_ dirtyRect: NSRect) {
+        let inset = AppKitRowLayout.inset
+        if hovering || pressing {
+            (pressing ? AKPalette.brand(Brand.ink, 0.09, dark: 0.11) : AKPalette.hover).setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: 1), xRadius: DS.Radius.s, yRadius: DS.Radius.s).fill()
+        }
+        let plus = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold).applying(NSImage.SymbolConfiguration(paletteColors: [AKPalette.accent])))
+        let check = NSRect(x: inset + AppKitRowLayout.padding, y: 0, width: DS.Space.xxxl, height: bounds.height)
+        if let plus {
+            plus.draw(in: NSRect(x: check.midX - plus.size.width / 2, y: bounds.midY - plus.size.height / 2, width: plus.size.width, height: plus.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        let text = NSAttributedString(string: "New task", attributes: [.font: AKFont.title, .foregroundColor: AKPalette.secondary])
+        let size = text.size()
+        text.draw(at: NSPoint(x: check.maxX + AppKitRowLayout.gap, y: bounds.midY - size.height / 2))
+    }
 }
 
 /// The insertion line over the table while a task is dragged between rows: the same 8 pt dot and 2 pt line as
@@ -471,7 +526,7 @@ struct AppKitTaskList: NSViewRepresentable {
             var y: CGFloat = 0, row = 0
             while row < lines.count, y < visible + 400 {
                 let line = lines[row]
-                if line.task != nil { y += taskHeight(row) } else if let blank = line.blank { y += blank } else { y += measure(row) }
+                if line.task != nil { y += taskHeight(row) } else if line.kind == .add { y += AppKitAddCell.height } else if let blank = line.blank { y += blank } else { y += measure(row) }
                 row += 1
             }
         }
@@ -545,6 +600,7 @@ struct AppKitTaskList: NSViewRepresentable {
             guard lines.indices.contains(row) else { return Self.estimate }
             let line = lines[row]
             if line.task != nil { return taskHeight(row) }
+            if line.kind == .add { return AppKitAddCell.height }
             if let blank = line.blank { return blank }
             return AppKitHostedHeights.shared.height(line, width: width) ?? Self.estimate
         }
@@ -580,6 +636,11 @@ struct AppKitTaskList: NSViewRepresentable {
                 cell.enteredTable()
                 return cell
             }
+            if line.kind == .add {
+                let cell = (tableView.makeView(withIdentifier: AppKitAddCell.reuse, owner: nil) as? AppKitAddCell) ?? AppKitAddCell(frame: NSRect(x: 0, y: 0, width: 400, height: AppKitAddCell.height))
+                cell.action = line.add
+                return cell
+            }
             if line.content == nil {
                 return (tableView.makeView(withIdentifier: AppKitBlankCell.reuse, owner: nil)) ?? { let view = AppKitBlankCell(); view.identifier = AppKitBlankCell.reuse; return view }()
             }
@@ -591,6 +652,9 @@ struct AppKitTaskList: NSViewRepresentable {
             if cell.lineID != line.id || cell.token != line.token || line.kind == .header { configure(cell, line) }
             return cell
         }
+
+        /// The table row of a task line (its first, when the task shows in several groups).
+        func row(forTask id: String) -> Int? { owns ? taskRows[id]?.first : nil }
 
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { lines.indices.contains(row) && lines[row].kind == .task }
 
@@ -632,9 +696,8 @@ struct AppKitTaskList: NSViewRepresentable {
 
         @objc func doubleClicked(_ sender: Any?) {
             guard let table, let parent, table.clickedRow >= 0, lines.indices.contains(table.clickedRow), let id = lines[table.clickedRow].taskID else { return }
-            let selected = Set(table.selectedRowIndexes.compactMap { lines.indices.contains($0) ? lines[$0].taskID : nil })
-            let ids = selected.contains(id) ? selected : [id]
-            if ids.count == 1, let only = ids.first { parent.open(only) }
+            // Double-click means "this task": it is selected alone and its details open.
+            parent.open(id)
         }
 
         func menu(forRow row: Int) -> NSMenu? {

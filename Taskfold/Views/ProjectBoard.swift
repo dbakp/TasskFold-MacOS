@@ -42,7 +42,6 @@ struct ProjectBoard: View {
             reveal(selectedColumn, using: proxy)
         }
         .onChange(of: selectedColumn) { _, column in reveal(column, using: proxy) }
-        .onChange(of: workspace.inspectorVisible) { _, _ in reveal(selectedColumn, using: proxy) }
         }
     }
     private func reveal(_ column: String?, using proxy: ScrollViewProxy) {

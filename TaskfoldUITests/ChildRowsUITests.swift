@@ -21,8 +21,8 @@ final class ChildRowsUITests: XCTestCase {
     @MainActor private func select(_ app: XCUIApplication, _ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let row = app.staticTexts["title-" + id]
         XCTAssertTrue(row.waitForExistence(timeout: 12), app.debugDescription, file: file, line: line)
-        row.click()
-        XCTAssertTrue(element(app, "taskTitle").waitForExistence(timeout: 6), "The inspector opens for the selected task", file: file, line: line)
+        row.doubleClick()
+        XCTAssertTrue(element(app, "taskTitle").waitForExistence(timeout: 6), "The details popover opens for the selected task", file: file, line: line)
     }
     /// Polls until the condition holds (the inspector and list update asynchronously).
     @MainActor private func eventually(_ timeout: TimeInterval = 6, _ condition: () -> Bool) -> Bool {
