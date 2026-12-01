@@ -254,7 +254,7 @@ struct TaskInspectorForm: View {
                 completionControl
                 TextField("Title", text: text("title"), selection: $titleSelection, prompt: Text("What needs doing?"), axis: .vertical)
                     .labelsHidden().multilineTextAlignment(.leading)
-                    .font(DS.Font.inspectorTitle).textFieldStyle(.plain).lineLimit(1...4)
+                    .font(DS.Font.inspectorTitle).foregroundStyle(DS.Palette.textPrimary).textFieldStyle(.plain).lineLimit(1...4)
                     .focused($titleFocused)
                     .onChange(of: titleFocused) { _, focused in if !focused { finishTitleWhenUnfocused() } }
                     .accessibilityIdentifier("taskTitle")
@@ -569,7 +569,7 @@ struct TaskInspectorForm: View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
                 Text(label).font(DS.Font.inspectorLabel).foregroundStyle(DS.Palette.textSecondary).frame(width: Self.labelColumn, alignment: .leading)
-                value().font(DS.Font.taskTitle).frame(maxWidth: .infinity, alignment: .leading)
+                value().font(DS.Font.taskTitle).foregroundStyle(DS.Palette.textPrimary).frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(minHeight: 28).contentShape(.rect)
         }

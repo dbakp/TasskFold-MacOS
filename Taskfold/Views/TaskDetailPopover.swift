@@ -174,6 +174,10 @@ import AppKit
         watchSelection()
         // The title takes focus, so the popover is the key window and the row shows the unemphasised selection.
         DispatchQueue.main.async { if case .task = target { popover.contentViewController?.view.window?.makeKey() } }
+        DispatchQueue.main.async { [weak popover] in
+            guard let popover, let frame = popover.contentViewController?.view.window?.contentView?.superview else { return }
+            PopoverSurface.apply(to: frame)
+        }
     }
 
     /// Closes the popover now, without animation, ignoring what it would have done on close.
@@ -437,7 +441,7 @@ struct BatchTaskEditor: View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
             HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
                 Image(systemName: "checklist").font(DS.Font.taskTitle).foregroundStyle(DS.Palette.textSecondary).accessibilityHidden(true)
-                Text("\(tasks.count) tasks").font(DS.Font.inspectorTitle).accessibilityAddTraits(.isHeader).accessibilityIdentifier("batchTitle")
+                Text("\(tasks.count) tasks").font(DS.Font.inspectorTitle).foregroundStyle(DS.Palette.textPrimary).accessibilityAddTraits(.isHeader).accessibilityIdentifier("batchTitle")
                 Spacer(minLength: 0)
                 if store.hasSharedTaskSelection(ids) {
                     Menu {
@@ -476,7 +480,7 @@ struct BatchTaskEditor: View {
     private func row<Value: View>(_ label: String, identifier: String, @ViewBuilder value: () -> Value) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
             Text(label).font(DS.Font.inspectorLabel).foregroundStyle(DS.Palette.textSecondary).frame(width: Self.labelColumn, alignment: .leading)
-            value().font(DS.Font.taskTitle).frame(maxWidth: .infinity, alignment: .leading)
+            value().font(DS.Font.taskTitle).foregroundStyle(DS.Palette.textPrimary).frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minHeight: 28).contentShape(.rect)
         .accessibilityElement(children: .combine).accessibilityIdentifier(identifier)
@@ -643,5 +647,24 @@ struct BatchTaskEditor: View {
         }
         .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.s)
         .overlay(alignment: .top) { Divider().padding(.horizontal, DS.Space.l) }
+    }
+}
+
+
+/// The popover's own background is a system glass material that lets whatever is behind it (crimson selected rows
+/// included) bleed through. Tasks and batches are forms, so the popover is painted with the solid `Brand.surface`
+/// (white, or #2C2629 in dark) as the design review chose: the glass view's layer takes the colour, which keeps the
+/// system shape, arrow and shadow, and its glass sublayers are hidden.
+@MainActor private enum PopoverSurface {
+    static func apply(to frame: NSView) {
+        let appearance = frame.window?.effectiveAppearance ?? NSApp.effectiveAppearance
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let rgb = Brand.surface.value(dark: dark)
+        let color = NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1).cgColor
+        for view in frame.subviews where !(view is NSHostingView<AnyView>) {
+            view.wantsLayer = true
+            view.layer?.backgroundColor = color
+            view.subviews.forEach { $0.isHidden = true }
+        }
     }
 }
