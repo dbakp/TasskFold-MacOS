@@ -307,7 +307,7 @@ struct RootView: View {
                     // (or the batch editor) over it. --capture-details=empty|selected|popover|batch with --select-title=A or
                     // --select-titles=A|B, --window-width=N (D5 is 640); the PNG is the composite of the app's own windows.
                     guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width > 400 }) else { NSApp.terminate(nil); return }
-                    window.setContentSize(NSSize(width: option("window-width").flatMap(Double.init) ?? 1280, height: 800))
+                    window.setContentSize(NSSize(width: option("window-width").flatMap(Double.init) ?? 1280, height: option("window-height").flatMap(Double.init) ?? 800))
                     window.center(); NSApp.activate(); window.makeKeyAndOrderFront(nil)
                     try? await Task.sleep(for: .seconds(1.2))
                     let titles = (option("select-titles") ?? option("select-title") ?? "").split(separator: "|").map(String.init)
@@ -323,6 +323,10 @@ struct RootView: View {
                     if let png = DebugCapture.screenComposite([window] + shown) {
                         try? png.write(to: path.hasPrefix("/") ? URL(fileURLWithPath: path) : FileManager.default.temporaryDirectory.appending(path: path))
                     }
+                    // The composite above is a per-window image: a popover's vibrancy material has no backdrop in it, so light
+                    // mode comes out as a grey panel that the screen does not show. --capture-hold keeps the app up so
+                    // Scripts/capture_onscreen.sh can take the real screen pixels of this app's own window area.
+                    if let hold = option("capture-hold").flatMap(Double.init) { try? await Task.sleep(for: .seconds(hold)) }
                 } else if arguments.contains("--capture-inspector") {
                     // The task's details hosted alone: the popover's content.
                     let host = NSHostingView(rootView: TaskInspectorForm(taskID: workspace.selection.first ?? store.tasks.first?.id ?? "").environment(\.taskDetailPresentation, .popover).environment(store).environment(workspace).frame(width: 440, height: 760).background(Color(nsColor: .windowBackgroundColor)))
