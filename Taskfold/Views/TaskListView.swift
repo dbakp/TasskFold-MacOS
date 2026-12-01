@@ -42,7 +42,14 @@ struct SelectionChangeWatcher: View {
 final class AppKitContextBox { var context: AppKitRowContext? }
 
 /// The ids shown on the previous render, so a lingering row can be put back where it was.
-final class RowOrderMemory { var ids: [String] = [] }
+final class RowOrderMemory {
+    var ids: [String] = []
+    /// The order before the last change. A check made from AppKit (the AppKit rows) can draw once between the commit
+    /// and the start of the linger, which drops the row from `ids`; the row is then found here.
+    var previous: [String] = []
+    func update(_ new: [String]) { guard new != ids else { return }; previous = ids; ids = new }
+    func order(containing id: String) -> [String]? { ids.contains(id) ? ids : previous.contains(id) ? previous : nil }
+}
 
 /// Rows, groups and ids derived from the store, kept only while one body evaluation runs. The body reads each of
 /// them several times (and several derive from the others); outside a body pass every read computes afresh.
@@ -125,8 +132,11 @@ struct TaskListView: View {
     @State private var momentum = MomentumModel()
     @Environment(\.openInsights) private var openInsights
     @FocusState private var taskListFocused: Bool
-    /// AppKit-drawn rows (see `AppKitTaskList`) replace the List while this is "appkit".
-    @AppStorage(TaskListEngine.key) private var listEngine = "list"
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Compact or roomy rows; the AppKit rows key their heights on it.
+    @AppStorage("mac.taskDensity") private var density = DS.Size.densityDefault
+    /// AppKit-drawn rows (see `AppKitTaskList`) draw the list unless this holds another value ("list" for the SwiftUI List).
+    @AppStorage(TaskListEngine.key) private var listEngine = TaskListEngine.appkit
     private var appkitEngine: Bool { listEngine == TaskListEngine.appkit }
     @State private var appkitFocusRequest = 0
     @State private var appkitBox = AppKitContextBox()
@@ -186,8 +196,8 @@ struct TaskListView: View {
         guard !pending.isEmpty else { return base }
         var rows = base.filter { row in !pending.contains { $0.before.id == row.id } }
         for entry in pending.sorted(by: { (orderMemory.ids.firstIndex(of: $0.before.id) ?? .max) < (orderMemory.ids.firstIndex(of: $1.before.id) ?? .max) }) {
-            guard let position = orderMemory.ids.firstIndex(of: entry.before.id) else { continue }
-            let predecessor = orderMemory.ids[..<position].last { id in rows.contains { $0.id == id } }
+            guard let order = orderMemory.order(containing: entry.before.id), let position = order.firstIndex(of: entry.before.id) else { continue }
+            let predecessor = order[..<position].last { id in rows.contains { $0.id == id } }
             let index = predecessor.flatMap { id in rows.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0
             rows.insert(entry.before, at: min(index, rows.count))
         }
@@ -214,7 +224,10 @@ struct TaskListView: View {
     private var dayGroups: [(String, [Record])] { derived.value("dayGroups") { computedDayGroups } }
     private var computedDayGroups: [(String, [Record])] {
         let now = Date(), calendar = Calendar.current, today = Dates.day(now)
-        let read = workspace.section == .assigned ? TaskDayGroupsRead(tasks: filtered, today: today, calendar: calendar) : store.taskDayGroups(taskQuery, today: today, calendar: calendar)
+        // The store's cached groups hold only current records; while a just-checked row lingers (its fold, and on Today
+        // its flight to the ring) the groups are read from `filtered`, which puts the row back where it was.
+        let lingering = !workspace.activeLingering(scopeKey: preferenceKey).isEmpty
+        let read = workspace.section == .assigned || lingering ? TaskDayGroupsRead(tasks: filtered, today: today, calendar: calendar) : store.taskDayGroups(taskQuery, today: today, calendar: calendar)
         if scope == .today {
             // This Evening takes its tasks out of Overdue and Today without touching their dates.
             let evening = store.eveningPartition(read.overdue + (read.rowsByDay[today] ?? [])).evening
@@ -481,7 +494,7 @@ struct TaskListView: View {
             // active accent selection lit on some pages and grey on others (mac-r2 L-4).
             if workspace.section.scope == scope { taskListFocused = true; appkitFocusRequest += 1 }
         }
-        .onChange(of: filtered.map(\.id), initial: true) { _, ids in orderMemory.ids = ids }
+        .onChange(of: filtered.map(\.id), initial: true) { _, ids in orderMemory.update(ids) }
         .onChange(of: leadingGesture) { _, _ in configureRowSwipes() }
         .onChange(of: trailingGesture) { _, _ in configureRowSwipes() }
         .onChange(of: fullSwipe) { _, _ in configureRowSwipes() }
@@ -797,6 +810,7 @@ struct TaskListView: View {
         context.somedayMuted = mutedSomeday
         context.swipe = rowSwipe
         context.reduceMotion = reduceMotion
+        context.fullNotes = dynamicTypeSize.isAccessibilitySize
         context.gesture = { task in
             guard let intent = rowGestureIntent(task) else { return nil }
             return { command in performRowGesture(command, intent: intent) }
@@ -845,7 +859,7 @@ struct TaskListView: View {
                 AnyView(view().frame(minHeight: header ? 20 : nil).padding(header ? Self.appkitHeaderInsets : Self.appkitLineInsets))
             }))
         }
-        let signature = dated ? "c" : ""
+        let signature = (dated ? "c" : "") + (dynamicTypeSize.isAccessibilitySize ? "a" : "") + (density == "compact" ? "" : "r")
         func rows(_ tasks: [Record], day: String) {
             for task in workspace.visibleTasks(tasks) {
                 lines.append(AppKitListLine(id: day + "\u{1}" + task.id, kind: .task, task: task, day: day, token: signature))

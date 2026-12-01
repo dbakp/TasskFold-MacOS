@@ -91,6 +91,9 @@ struct SomedayView: View {
                 }
                 .environment(\.taskRowScope, .all)
                 .accessibilityIdentifier("somedayList")
+                // The system selection: crimson with white ink while the list has focus, grey with dark ink otherwise.
+                .environment(\.nativeSelectionInk, true)
+                .environment(\.taskListFocused, listFocused)
                 .listStyle(.inset).scrollContentBackground(.hidden)
                 .focused($listFocused)
                 .frame(maxWidth: DS.Size.contentMaxWidth).frame(maxWidth: .infinity)
