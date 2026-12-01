@@ -25,13 +25,16 @@ struct DayDragRow: ViewModifier {
     /// Shared tasks and other rows that must not be rescheduled by dragging stay put but still accept drops.
     var enabled = true
     let orderProvider: () -> [(day: String, ids: [String])]
-    func body(content: Content) -> some View {
+    /// In the native task table the table itself is the drag source (see `NativeTaskList`); the row only accepts drops.
+    var nativeTable = false
+    @ViewBuilder func body(content: Content) -> some View {
         let drag = workspace.drag
-        content
+        let target = content
             .overlay(alignment: .top) { if drag.indicatorBefore(task.id, day: day) { InsertionIndicator(hint: drag.bandHint).offset(y: -5) } }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { drag.rowHeights[task.id] = $0 }
             .onDrop(of: [.taskfoldTask], delegate: RowDropDelegate(workspace: workspace, id: task.id, day: day))
-            .itemProvider {
+        if nativeTable { target } else {
+            target.itemProvider {
                 guard enabled else { return nil }
                 let groups = orderProvider()
                 let order = groups.flatMap(\.ids)
@@ -43,6 +46,7 @@ struct DayDragRow: ViewModifier {
                 drag.begin(tasks.map(\.id), order: groups, priorities: priorities)
                 return taskItemProvider(for: tasks)
             }
+        }
     }
 }
 

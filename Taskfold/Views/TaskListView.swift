@@ -122,6 +122,11 @@ struct TaskListView: View {
     @State private var momentum = MomentumModel()
     @Environment(\.openInsights) private var openInsights
     @FocusState private var taskListFocused: Bool
+    /// The native table (see `NativeTaskList`) replaces the List while this is "table".
+    @AppStorage(TaskListEngine.key) private var listEngine = "list"
+    private var nativeEngine: Bool { listEngine == "table" }
+    @State private var nativeFocused = false
+    @State private var nativeFocusRequest = 0
 
     init(scope: TaskScope, preferenceKey: String? = nil) {
         self.scope = scope
@@ -370,6 +375,8 @@ struct TaskListView: View {
             else if boardLayout && (!projectID.isEmpty || !boardColumns.isEmpty) {
                 ProjectBoard(columns: boardColumns, identifier: boardIdentifier, moveMenuTitle: boardMoveTitle, compactDate: dated, showsProject: scope == .upcoming,
                              canDrag: projectID.isEmpty ? canDragReschedule : { _ in true }, add: beginBoardAdd)
+            } else if nativeEngine {
+                nativeTableView
             } else {
             List(selection: Binding(get: { workspace.section.scope == scope ? workspace.selection : [] }, set: { selection in
                 guard workspace.section.scope == scope else { return }
@@ -410,14 +417,7 @@ struct TaskListView: View {
                                     DayEndRow(day: group.key, isEmpty: group.tasks.isEmpty, emptyText: "No tasks", releaseText: "Release to move here").selectionDisabled().listRowSeparator(.hidden)
                                 }
                                 }
-                            } header: {
-                                if !projectID.isEmpty {
-                                    ProjectSectionHeader(key: group.key, title: group.title, count: TaskKind.listCountLabel(group.counted ?? group.tasks), collapsed: collapseBinding(group.key)) {
-                                        captureSection = group.key.split(separator: ":").last.map(String.init).flatMap { $0 == "none" ? nil : $0 } ?? ""
-                                        quickAddVisible = true
-                                    } addSection: { sectionsEditor = true }
-                                } else if !group.title.isEmpty { ListGroupHeader(title: group.title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
-                            }
+                            } header: { groupHeader(group) }
                         }
                     }
                 }
@@ -475,7 +475,7 @@ struct TaskListView: View {
             configureRowSwipes()
             // Move focus into the destination like Calendar does; leaving it in the sidebar keeps the sidebar's
             // active accent selection lit on some pages and grey on others (mac-r2 L-4).
-            if workspace.section.scope == scope { taskListFocused = true }
+            if workspace.section.scope == scope { taskListFocused = true; nativeFocusRequest += 1 }
         }
         .onChange(of: filtered.map(\.id), initial: true) { _, ids in orderMemory.ids = ids }
         .onChange(of: leadingGesture) { _, _ in configureRowSwipes() }
@@ -659,22 +659,21 @@ struct TaskListView: View {
         .accessibilityIdentifier("emptyState")
     }
     private func overdueSection(_ tasks: [Record]) -> some View {
-        let count = tasks.filter(TaskKind.mayComplete).count
-        return Section {
+        Section {
             if !overdueCollapsed {
                 ForEach(workspace.visibleTasks(tasks)) { task in row(task).modifier(DayDragRow(task: task, day: overdueKey, orderProvider: { order })).tag(task.id).listRowSeparator(.hidden).listRowInsets(Self.rowInsets) }
                     .onMove { DayDropHandling(workspace: workspace, day: overdueKey, tasks: tasks).move(from: $0, to: $1) }
                     .onInsert(of: [.taskfoldTask]) { DayDropHandling(workspace: workspace, day: overdueKey, tasks: tasks).insert(at: $0, providers: $1) }
             }
             Color.clear.frame(height: DS.Space.m).selectionDisabled().listRowSeparator(.hidden).accessibilityHidden(true)
-        } header: {
-            OverdueHeader(count: count, collapsed: overdueCollapsed, toggle: { withAnimation(layout) { overdueCollapsed.toggle() } },
-                          reschedule: tasks.contains(where: { Planning.eligible($0) && store.smartRescheduleIsEditable($0) }) ? { workspace.openSmartReschedule() } : nil)
-        }
+        } header: { overdueHeader(tasks) }
+    }
+    private func overdueHeader(_ tasks: [Record]) -> some View {
+        OverdueHeader(count: tasks.filter(TaskKind.mayComplete).count, collapsed: overdueCollapsed, toggle: { withAnimation(layout) { overdueCollapsed.toggle() } },
+                      reschedule: tasks.contains(where: { Planning.eligible($0) && store.smartRescheduleIsEditable($0) }) ? { workspace.openSmartReschedule() } : nil)
     }
     private func eveningSection(_ tasks: [Record]) -> some View {
         let key = Workspace.Placement.evening
-        let count = tasks.filter { TaskKind.mayComplete($0) && !$0.completed && !workspace.completing.contains($0.id) }.count
         let isCollapsed = collapsed(key) && !workspace.drag.active
         return Section {
             if !isCollapsed {
@@ -683,8 +682,13 @@ struct TaskListView: View {
                     .onInsert(of: [.taskfoldTask]) { DayDropHandling(workspace: workspace, day: key, tasks: tasks).insert(at: $0, providers: $1) }
                 DayEndRow(day: key, isEmpty: tasks.isEmpty, emptyText: "Nothing for this evening", releaseText: "Release to plan for this evening").selectionDisabled().listRowSeparator(.hidden)
             }
-        } header: {
-            Button { withAnimation(layout) { collapseBinding(key).wrappedValue.toggle() } } label: {
+        } header: { eveningHeader(tasks) }
+    }
+    private func eveningHeader(_ tasks: [Record]) -> some View {
+        let key = Workspace.Placement.evening
+        let count = tasks.filter { TaskKind.mayComplete($0) && !$0.completed && !workspace.completing.contains($0.id) }.count
+        let isCollapsed = collapsed(key) && !workspace.drag.active
+        return Button { withAnimation(layout) { collapseBinding(key).wrappedValue.toggle() } } label: {
                 HStack(spacing: DS.Space.s) {
                     ListGroupHeader(title: "This evening", count: count)
                     Image(systemName: isCollapsed ? "chevron.right" : "chevron.down").font(DS.Font.badge).foregroundStyle(DS.Palette.textTertiary)
@@ -698,7 +702,6 @@ struct TaskListView: View {
             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
             .accessibilityIdentifier("eveningToggle")
             .modifier(DayHeaderDrop(day: key))
-        }
     }
     /// Upcoming only: for each day folded into a quiet run, nil, except the run's first day which carries the summary line.
     private func quietRuns(_ groups: [(String, [Record])]) -> [String: String?] {
@@ -715,28 +718,37 @@ struct TaskListView: View {
         return result
     }
     private func quietRunSection(_ line: String, first: String) -> some View {
-        Section {
+        Section { quietRunLine(line, first: first) }
+    }
+    private func quietRunLine(_ line: String, first: String) -> some View {
             Text(line).font(DS.Font.taskMeta).foregroundStyle(.tertiary)
                 .padding(.leading, DS.Space.xxxl + DS.Space.xs).frame(minHeight: 24, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("quietDays-\(first)")
                 .selectionDisabled().listRowSeparator(.hidden)
-        }
     }
     private func daySection(_ day: String, _ tasks: [Record], ring: TodayRing? = nil) -> some View {
+        Section {
+            ForEach(workspace.visibleTasks(tasks)) { task in row(task).modifier(DayDragRow(task: task, day: day, orderProvider: { order })).tag(task.id).listRowSeparator(.hidden).listRowInsets(Self.rowInsets) }
+                .onMove { DayDropHandling(workspace: workspace, day: day, tasks: tasks).move(from: $0, to: $1) }
+                .onInsert(of: [.taskfoldTask]) { DayDropHandling(workspace: workspace, day: day, tasks: tasks).insert(at: $0, providers: $1) }
+            DayEndRow(day: day, isEmpty: tasks.isEmpty).selectionDisabled().listRowSeparator(.hidden)
+        } header: { dayHeader(day, tasks, ring: ring) }
+    }
+    /// What a day header shows; the native table also keys its measured height on it.
+    private func dayHeaderText(_ day: String, _ tasks: [Record], ring: TodayRing?) -> (name: String, detail: String, open: Int) {
         let today = Dates.day(Date())
         let tomorrow = Dates.day(Calendar.current.date(byAdding: .day, value: 1, to: Date())!)
         let date = Dates.parse(day)
         let name = day == today ? "Today" : day == tomorrow ? "Tomorrow" : date?.formatted(.dateTime.weekday(.wide)) ?? day
         let detail = date?.formatted(.dateTime.month(.abbreviated).day()) ?? ""
         let open = tasks.filter { TaskKind.mayComplete($0) && !$0.completed && !workspace.completing.contains($0.id) }.count
-        return Section {
-            ForEach(workspace.visibleTasks(tasks)) { task in row(task).modifier(DayDragRow(task: task, day: day, orderProvider: { order })).tag(task.id).listRowSeparator(.hidden).listRowInsets(Self.rowInsets) }
-                .onMove { DayDropHandling(workspace: workspace, day: day, tasks: tasks).move(from: $0, to: $1) }
-                .onInsert(of: [.taskfoldTask]) { DayDropHandling(workspace: workspace, day: day, tasks: tasks).insert(at: $0, providers: $1) }
-            DayEndRow(day: day, isEmpty: tasks.isEmpty).selectionDisabled().listRowSeparator(.hidden)
-        } header: {
-            SwiftUI.Group {
+        return (name, detail, open)
+    }
+    private func dayHeader(_ day: String, _ tasks: [Record], ring: TodayRing?) -> some View {
+        let today = Dates.day(Date())
+        let (name, detail, open) = dayHeaderText(day, tasks, ring: ring)
+        return SwiftUI.Group {
                 // "Today 19 Nov", "Saturday 21 Nov · Day off". A 12 pt ring appears only on days with estimates (round 6's dashed circles are gone).
                 let dayOff = ring.map { DayPlan.isDayOff($0, hours: store.workingHours) } ?? false
                 HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
@@ -755,7 +767,129 @@ struct TaskListView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("day-\(day)")
             .modifier(DayHeaderDrop(day: day))
+    }
+    @ViewBuilder private func groupHeader(_ group: Group) -> some View {
+        if !projectID.isEmpty {
+            ProjectSectionHeader(key: group.key, title: group.title, count: TaskKind.listCountLabel(group.counted ?? group.tasks), collapsed: collapseBinding(group.key)) {
+                captureSection = group.key.split(separator: ":").last.map(String.init).flatMap { $0 == "none" ? nil : $0 } ?? ""
+                quickAddVisible = true
+            } addSection: { sectionsEditor = true }
+        } else if !group.title.isEmpty { ListGroupHeader(title: group.title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+    }
+    // MARK: Native table
+
+    /// The insets the List gave non-row lines (headers, drop strips, empty states) and section headers.
+    static let nativeLineInsets = EdgeInsets(top: 0, leading: DS.Space.s, bottom: 0, trailing: DS.Space.s)
+    static let nativeHeaderInsets = EdgeInsets(top: 0, leading: DS.Space.s, bottom: 0, trailing: DS.Space.s)
+
+    private var nativeTableView: some View {
+        let environment = NativeListEnvironment(store: store, workspace: workspace, printCommand: printCommand, flight: scope == .today ? flight : nil,
+                                                somedayMuted: mutedSomeday, focused: nativeFocused, scope: scope)
+        return NativeTaskList(items: nativeItems, environment: environment, scrollKey: preferenceKey, animation: !reduceMotion, focusRequest: nativeFocusRequest,
+                              isCurrent: { workspace.section.scope == scope },
+                              selectionChanged: { selection in
+                                  guard workspace.section.scope == scope else { return }
+                                  workspace.selection = selection
+                              },
+                              open: { workspace.open($0) },
+                              delete: { workspace.delete(workspace.selection) },
+                              menu: { AnyView(contextMenu($0)) },
+                              dragTasks: nativeDragTasks,
+                              focusChanged: { focused in if nativeFocused != focused { nativeFocused = focused } })
+            .background(MacSwipeEventHost(controller: rowSwipe))
+            .background(ListScrollMemory(key: preferenceKey, workspace: workspace, taskIDs: displayedTaskIDs, handle: nativeList))
+            .accessibilityIdentifier("taskListContainer")
+            .frame(maxWidth: DS.Size.contentMaxWidth).frame(maxWidth: .infinity)
+    }
+
+    /// The drag the table begins for a row: the selection when the row is selected, in list order, open tasks only.
+    private func nativeDragTasks(_ id: String) -> [Record]? {
+        let groups = order
+        let flat = groups.flatMap(\.ids)
+        let ids = (workspace.selection.contains(id) ? Array(workspace.selection) : [id])
+            .sorted { (flat.firstIndex(of: $0) ?? 0) < (flat.firstIndex(of: $1) ?? 0) }
+        let tasks = ids.compactMap { store.record("tasks", id: $0) }.filter { !$0.completed }
+        guard !tasks.isEmpty else { return nil }
+        let priorities = Dictionary(store.tasks.map { ($0.id, $0.priority) }, uniquingKeysWith: { first, _ in first })
+        workspace.drag.begin(tasks.map(\.id), order: groups, priorities: priorities)
+        return tasks
+    }
+
+    /// The List's content as table lines, in the same order and with the same views.
+    private var nativeItems: [NativeListItem] {
+        var items: [NativeListItem] = []
+        func line<V: View>(_ id: String, _ kind: NativeListItem.Kind = .spacer, extra: String = "", insets: EdgeInsets = Self.nativeLineInsets, _ view: @escaping () -> V) {
+            items.append(NativeListItem(id: id, kind: kind, token: NativeListToken(task: nil, extra: extra), content: { AnyView(view().padding(insets)) }))
         }
+        func rows(_ tasks: [Record], day: String) {
+            let compact = dated
+            for task in workspace.visibleTasks(tasks) {
+                items.append(NativeListItem(id: day + "\u{1}" + task.id, kind: .task, taskID: task.id,
+                                            token: NativeListToken(task: task, extra: (compact ? "c" : "") + String(workspace.rowIndent(task))), typeSelect: task.title) {
+                    AnyView(row(task).modifier(DayDragRow(task: task, day: day, orderProvider: { order }, nativeTable: true)).padding(Self.rowInsets))
+                })
+            }
+        }
+        func overdue(_ tasks: [Record]) {
+            let count = tasks.filter(TaskKind.mayComplete).count
+            line("header:overdue", .header, extra: "\(count)|\(overdueCollapsed)", insets: Self.nativeHeaderInsets) { overdueHeader(tasks) }
+            if !overdueCollapsed { rows(tasks, day: overdueKey) }
+            line("end:overdue") { Color.clear.frame(height: DS.Space.m).accessibilityHidden(true) }
+        }
+        if workspace.scope.usesProductiveWork && store.productiveReading.incomplete {
+            line("productiveReview") {
+                Label("Some grouped tasks need review. Open their heading in All Tasks.", systemImage: "exclamationmark.circle")
+                    .font(DS.Font.taskNote).foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("datedGroupedWorkReview")
+            }
+        }
+        if !store.online || store.notice != nil { line("status", extra: (store.notice ?? "") + (store.online ? "1" : "0")) { statusRow } }
+        if store.syncing && store.tasks.isEmpty && store.lastSync == nil && !store.localMode { line("skeleton") { SkeletonRows().padding(.vertical, DS.Space.m) } }
+        if filtered.isEmpty && !dated || datedEmpty { let title = emptyContent.title; line("empty", extra: title) { emptyState } }
+        if dated {
+            let rings = upcomingRings
+            let groups = datedEmpty ? [] : dayGroups
+            let runs = quietRuns(groups)
+            for group in groups {
+                if group.0 == "Overdue" {
+                    guard !group.1.isEmpty else { continue }
+                    overdue(group.1)
+                } else if group.0 == Workspace.Placement.evening {
+                    guard !group.1.isEmpty || workspace.drag.active else { continue }
+                    let key = Workspace.Placement.evening, tasks = group.1
+                    let isCollapsed = collapsed(key) && !workspace.drag.active
+                    line("header:" + key, .header, extra: "\(tasks.count)", insets: Self.nativeHeaderInsets) { eveningHeader(tasks) }
+                    if !isCollapsed {
+                        rows(tasks, day: key)
+                        line("end:" + key, extra: tasks.isEmpty ? "empty" : "") { DayEndRow(day: key, isEmpty: tasks.isEmpty, emptyText: "Nothing for this evening", releaseText: "Release to plan for this evening") }
+                    }
+                } else if let run = runs[group.0] {
+                    if let text = run { let first = group.0; line("quiet:" + first, extra: text) { quietRunLine(text, first: first) } }
+                } else {
+                    let day = group.0, tasks = group.1, ring = rings[day]
+                    let text = dayHeaderText(day, tasks, ring: ring)
+                    let dayOff = ring.map { DayPlan.isDayOff($0, hours: store.workingHours) } ?? false
+                    line("header:" + day, .header, extra: "\(text.name)|\(text.detail)|\(text.open)|\(dayOff)|\(ring?.segments.isEmpty == false)", insets: Self.nativeHeaderInsets) { dayHeader(day, tasks, ring: ring) }
+                    rows(tasks, day: day)
+                    line("end:" + day, extra: tasks.isEmpty ? "empty" : "") { DayEndRow(day: day, isEmpty: tasks.isEmpty) }
+                }
+            }
+        } else {
+            if !overdueTasks.isEmpty { overdue(overdueTasks) }
+            for group in (bareEmptyProject ? [] : groups) where scope != .completed || !group.tasks.isEmpty || !group.title.isEmpty {
+                if !projectID.isEmpty || !group.title.isEmpty {
+                    line("header:" + group.key, .header, extra: group.title + "|" + TaskKind.listCountLabel(group.counted ?? group.tasks) + "|\(collapsed(group.key))", insets: Self.nativeHeaderInsets) { groupHeader(group) }
+                }
+                guard projectID.isEmpty || !collapsed(group.key) else { continue }
+                if group.tasks.isEmpty && group.key.contains(":group:query:") { line("nomatch:" + group.key) { Text("No matching tasks").foregroundStyle(DS.Palette.textSecondary) } }
+                rows(group.tasks, day: group.key)
+                if scope != .completed && manualOrder {
+                    let key = group.key, empty = group.tasks.isEmpty
+                    line("end:" + key, extra: empty ? "empty" : "") { DayEndRow(day: key, isEmpty: empty, emptyText: "No tasks", releaseText: "Release to move here") }
+                }
+            }
+        }
+        return items
     }
     static let rowInsets = EdgeInsets(top: 0, leading: DS.Space.s, bottom: 0, trailing: DS.Space.s)
     /// The selection tag must sit on the outermost row view, after any drag wrapper, or clicks cannot select.
