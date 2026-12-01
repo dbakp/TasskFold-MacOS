@@ -134,6 +134,11 @@ final class AppKitTaskTableView: NSTableView {
         super.keyDown(with: event)
     }
     @objc func delete(_ sender: Any?) { _ = coordinator?.deleteSelection() }
+    /// Edit ▸ Delete is available only with a selection, as the List's `onDeleteCommand` was.
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(delete(_:)) { return !selectedRowIndexes.isEmpty }
+        return super.validateUserInterfaceItem(item)
+    }
     override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
         if responder is AppKitRowHotspot { return true }
         return super.validateProposedFirstResponder(responder, for: event)
@@ -147,6 +152,11 @@ final class AppKitTaskTableView: NSTableView {
         let resigned = super.resignFirstResponder()
         if resigned { coordinator?.focusChanged(false) }
         return resigned
+    }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        let operation = super.draggingUpdated(sender)
+        if !operation.isEmpty { coordinator?.track(sender) }
+        return operation
     }
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
         super.draggingExited(sender)
@@ -245,7 +255,7 @@ struct AppKitTaskList: NSViewRepresentable {
     func updateNSView(_ container: NSView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
-        coordinator.apply(lines, animated: animation, initial: false)
+        coordinator.update(lines, animated: animation)
         coordinator.requestFocus(focusRequest)
     }
 
@@ -273,6 +283,26 @@ struct AppKitTaskList: NSViewRepresentable {
         private var context: AppKitRowContext? { parent?.context }
 
         // MARK: Data
+
+        private var pending: (lines: [AppKitListLine], animated: Bool)?
+        private var deferred = false
+        /// Rows leaving the list wait one turn of the run loop: a check made from a row draws the list once between
+        /// the commit and the start of its linger, and the row must not leave and come back (its fold would be lost).
+        func update(_ newLines: [AppKitListLine], animated: Bool) {
+            pending = (newLines, animated)
+            if deferred { return }
+            if newLines.count < lines.count {
+                deferred = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.deferred = false
+                    if let pending = self.pending { self.pending = nil; self.apply(pending.lines, animated: pending.animated, initial: false) }
+                }
+                return
+            }
+            pending = nil
+            apply(newLines, animated: animated, initial: false)
+        }
 
         func apply(_ newLines: [AppKitListLine], animated: Bool, initial: Bool) {
             guard let table, owns else { return }
@@ -312,6 +342,10 @@ struct AppKitTaskList: NSViewRepresentable {
                 }
             } else {
                 refreshVisible(old: oldLines)
+                // Every row's height may have changed (density, text size): the table re-asks for all of them.
+                if oldLines.count == newLines.count, let first = newLines.firstIndex(where: { $0.task != nil }), oldLines[first].token != newLines[first].token {
+                    noteHeights(IndexSet(integersIn: 0..<newLines.count))
+                }
             }
             syncSelection()
             updateIndicator()
@@ -454,6 +488,14 @@ struct AppKitTaskList: NSViewRepresentable {
             observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: table, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated { self?.resized() }
             })
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                    MainActor.assumeIsolated {
+                        guard let self, let window = note.object as? NSWindow, window === self.table?.window else { return }
+                        self.refreshEmphasis()
+                    }
+                })
+            }
         }
 
         /// Hosted lines scrolled into view are measured before they draw.
@@ -491,6 +533,7 @@ struct AppKitTaskList: NSViewRepresentable {
             indicator.removeFromSuperview()
             detached = true
             observers.forEach(NotificationCenter.default.removeObserver); observers.removeAll()
+            if let menuObserver { NotificationCenter.default.removeObserver(menuObserver); self.menuObserver = nil }
             prepared.removeAll()
         }
 
@@ -506,7 +549,22 @@ struct AppKitTaskList: NSViewRepresentable {
             return AppKitHostedHeights.shared.height(line, width: width) ?? Self.estimate
         }
 
-        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { AppKitTaskRowView() }
+        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+            let rowView = AppKitTaskRowView()
+            rowView.listEmphasized = emphasized
+            return rowView
+        }
+
+        /// The list has focus in the key window: selected rows draw crimson with white ink.
+        private var emphasized: Bool {
+            guard let table, let window = table.window else { return false }
+            return window.isKeyWindow && window.firstResponder === table
+        }
+        private func refreshEmphasis() {
+            guard owns, let table else { return }
+            let value = emphasized
+            table.enumerateAvailableRowViews { rowView, _ in (rowView as? AppKitTaskRowView)?.listEmphasized = value }
+        }
 
         func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
             for case let cell as AppKitTaskCell in rowView.subviews { cell.leftTable() }
@@ -586,7 +644,31 @@ struct AppKitTaskList: NSViewRepresentable {
                 let selected = Set(table.selectedRowIndexes.compactMap { lines.indices.contains($0) ? lines[$0].taskID : nil })
                 ids = selected.contains(id) ? selected : [id]
             } else if row >= 0 { return nil }
-            return NSHostingMenu(rootView: parent.menu(ids).environment(parent.hosted.store).environment(parent.hosted.workspace))
+            let menu = NSHostingMenu(rootView: parent.menu(ids).environment(parent.hosted.store).environment(parent.hosted.workspace))
+            markMenuTargets(ids, until: menu)
+            return menu
+        }
+
+        private var menuTargets: Set<String> = []
+        private var menuObserver: NSObjectProtocol?
+        /// Outlines the rows the menu acts on until it closes.
+        private func markMenuTargets(_ ids: Set<String>, until menu: NSMenu) {
+            menuTargets = ids
+            refreshMenuTargets()
+            if let menuObserver { NotificationCenter.default.removeObserver(menuObserver) }
+            menuObserver = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: menu, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.menuTargets = []; self.refreshMenuTargets()
+                    if let observer = self.menuObserver { NotificationCenter.default.removeObserver(observer); self.menuObserver = nil }
+                }
+            }
+        }
+        private func refreshMenuTargets() {
+            guard let table else { return }
+            table.enumerateAvailableRowViews { rowView, row in
+                (rowView as? AppKitTaskRowView)?.menuTarget = lines.indices.contains(row) && lines[row].taskID.map(menuTargets.contains) == true
+            }
         }
 
         func deleteSelection() -> Bool {
@@ -594,7 +676,10 @@ struct AppKitTaskList: NSViewRepresentable {
             parent.delete(); return true
         }
 
-        func focusChanged(_ focused: Bool) { parent?.focusChanged(focused) }
+        func focusChanged(_ focused: Bool) {
+            parent?.focusChanged(focused)
+            DispatchQueue.main.async { [weak self] in self?.refreshEmphasis() }
+        }
 
         func requestFocus(_ tick: Int) {
             guard tick != focusTick else { return }
@@ -627,19 +712,27 @@ struct AppKitTaskList: NSViewRepresentable {
         // MARK: Dropping between rows
 
         func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
-            guard let drag = parent?.hosted.workspace.drag, drag.active else { return [] }
-            let point = tableView.convert(info.draggingLocation, from: nil)
-            let hovered = tableView.row(at: point)
-            guard lines.indices.contains(hovered), let task = lines[hovered].task else { return [] }
-            tableView.setDropRow(hovered, dropOperation: .above)
-            // Over a dragged row: no new slot, as `RowDropDelegate` does.
-            guard !drag.ids.contains(task.id) else { return .move }
-            let rect = tableView.rect(ofRow: hovered)
-            let day = lines[hovered].day
-            let before = point.y - rect.minY < rect.height / 2 ? task.id : drag.successor(of: task.id, in: day)
-            proposedByTable = true
-            drag.propose(raw: DragSlot(day: day, before: before))
+            guard let (hovered, upper) = track(info) else { return [] }
+            tableView.setDropRow(upper ? hovered : hovered + 1, dropOperation: .above)
             return .move
+        }
+
+        /// Proposes the slot under the pointer: before the hovered task in its upper half, before its successor in the
+        /// lower half, as `RowDropDelegate` does. The table asks `validateDrop` only when the pointer enters another row,
+        /// so the table view also calls this on every dragging update.
+        @discardableResult func track(_ info: any NSDraggingInfo) -> (row: Int, upper: Bool)? {
+            guard let table, let drag = parent?.hosted.workspace.drag, drag.active else { return nil }
+            let point = table.convert(info.draggingLocation, from: nil)
+            let hovered = table.row(at: point)
+            guard lines.indices.contains(hovered), let task = lines[hovered].task else { return nil }
+            let rect = table.rect(ofRow: hovered)
+            let upper = point.y - rect.minY < rect.height / 2
+            // Over a dragged row: no new slot.
+            guard !drag.ids.contains(task.id) else { return (hovered, upper) }
+            let day = lines[hovered].day
+            proposedByTable = true
+            drag.propose(raw: DragSlot(day: day, before: upper ? task.id : drag.successor(of: task.id, in: day)))
+            return (hovered, upper)
         }
 
         func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {

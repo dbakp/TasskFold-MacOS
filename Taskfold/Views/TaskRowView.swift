@@ -12,6 +12,19 @@ extension EnvironmentValues {
     }
 }
 
+private struct NativeSelectionInkKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set by lists that keep the system selection fill (Someday): a selected row there turns its ink white on the
+    /// emphasized crimson fill, and keeps dark ink on the grey fill of an unfocused list.
+    var nativeSelectionInk: Bool {
+        get { self[NativeSelectionInkKey.self] }
+        set { self[NativeSelectionInkKey.self] = newValue }
+    }
+}
+
 private struct TaskRowScopeKey: EnvironmentKey {
     static let defaultValue: TaskScope? = nil
 }
@@ -75,7 +88,11 @@ struct TaskRowView: View, Equatable {
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.taskListFocused) private var listFocused
     // Selection is a soft accent wash (DS.Palette.selectionFill), so selected rows keep primary text colour in every window state.
-    private var selectedForeground: Color { DS.Palette.textPrimary }
+    @Environment(\.nativeSelectionInk) private var nativeSelectionInk
+    /// Selected on the system's emphasized (crimson) fill, shown while the list has focus in the key window: every
+    /// ink turns white.
+    private var prominent: Bool { nativeSelectionInk && isSelected && appearsActive && listFocused }
+    private var selectedForeground: Color { prominent ? .white : DS.Palette.textPrimary }
     private var isSelected: Bool { selected ?? workspace.selection.contains(task.id) }
     private var checked: Bool { task.completed || workspace.isLingering(task.id) }
     /// Just checked: the title fades to the tertiary colour while the row lingers.
@@ -107,10 +124,10 @@ struct TaskRowView: View, Equatable {
             if TaskKind.mayComplete(task) {
             Button { workspace.complete(task) } label: {
                 // Selection keeps the priority colour: the selected fill is a soft tint, not a solid highlight.
-                CheckMark(checked: checked, color: DS.Palette.priority(task.priority), emphasized: task.priority < 4,
-                          size: DS.Size.checkbox, stroke: task.priority < 4 ? nil : DS.Palette.textTertiary,
-                          restFill: task.priority < 4 ? 0.1 : 0, previewCheck: checkHover && !checked,
-                          priority: task.priority, doneColor: DS.Palette.project(store.record("projects", id: task.string("project_id"))).color)
+                CheckMark(checked: checked, color: prominent ? .white : DS.Palette.priority(task.priority), emphasized: prominent || task.priority < 4,
+                          size: DS.Size.checkbox, stroke: prominent ? .white : task.priority < 4 ? nil : DS.Palette.textTertiary,
+                          restFill: prominent ? 0 : task.priority < 4 ? 0.1 : 0, previewCheck: checkHover && !checked,
+                          priority: prominent ? nil : task.priority, doneColor: DS.Palette.project(store.record("projects", id: task.string("project_id"))).color)
                     .frame(width: DS.Space.xxxl, height: listRow || inInspector ? DS.Size.checkbox + DS.Space.xs : DS.Space.xxxl) // 32 pt wide hit area; list rows keep it within the 32 pt row
                     .contentShape(.rect)
             }
@@ -160,14 +177,14 @@ struct TaskRowView: View, Equatable {
                     let labels = labelNames
                     if !labels.isEmpty {
                         Text(labels.prefix(2).map { "#" + $0 }.joined(separator: " ") + (labels.count > 2 ? " +\(labels.count - 2)" : ""))
-                            .font(DS.Font.taskTitle).foregroundStyle(DS.Palette.textSecondary).lineLimit(1).layoutPriority(-1)
+                            .font(DS.Font.taskTitle).foregroundStyle(prominent ? selectedForeground.opacity(0.85) : DS.Palette.textSecondary).lineLimit(1).layoutPriority(-1)
                             .accessibilityHidden(true)
                     }
                     Spacer(minLength: DS.Space.s)
                     if hasMetadata(planning) {
                         HStack(spacing: DS.Space.s) { metadata(wrapping: false, planning: planning) }
                             .labelStyle(.titleAndIcon).lineLimit(1).fixedSize()
-                            .font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textSecondary)
+                            .font(DS.Font.taskMeta).foregroundStyle(prominent ? selectedForeground.opacity(0.9) : DS.Palette.textSecondary)
                     }
                 }
                 }
@@ -218,7 +235,7 @@ struct TaskRowView: View, Equatable {
                     .overlay { RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous).fill(isSelected ? DS.Palette.selectionFill : hovering ? DS.Palette.surfaceSunken.opacity(0.5) : Color.clear) }
                     .overlay { RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous).strokeBorder(DS.Palette.separator.opacity(0.6), lineWidth: 0.5) }
             } else {
-                RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(isSelected ? DS.Palette.selectionFill : todayRingRow && ringFlight?.hoveredID == task.id ? DS.Palette.hoverFill : Color.clear)
+                RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(isSelected && !nativeSelectionInk ? DS.Palette.selectionFill : todayRingRow && ringFlight?.hoveredID == task.id ? DS.Palette.hoverFill : Color.clear)
             }
         }
         .contentShape(.rect)
@@ -390,7 +407,7 @@ struct TaskRowView: View, Equatable {
             Text(text).monospacedDigit()
                 .fontWeight(!listRow && (dateRole(planning) == .overdue || !planning.clock.isEmpty) ? .semibold : .regular)
                 .accessibilityIdentifier("plannedDate-" + task.id)
-                .foregroundStyle(dateRole(planning) == .overdue ? DS.Palette.dateOverdue : listRow ? DS.Palette.textSecondary : isSelected ? selectedForeground : dateColor(planning))
+                .foregroundStyle(prominent ? selectedForeground : dateRole(planning) == .overdue ? DS.Palette.dateOverdue : listRow ? DS.Palette.textSecondary : isSelected ? selectedForeground : dateColor(planning))
         }
         .buttonStyle(.borderless)
         .help("Change date")

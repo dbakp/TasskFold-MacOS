@@ -1,12 +1,13 @@
 import SwiftUI
 import AppKit
 
-/// Which engine draws the task list. "appkit" draws task rows with AppKit (`AppKitTaskList`); anything else keeps the
-/// SwiftUI List.
+/// Which engine draws the task list. AppKit draws the task rows (`AppKitTaskList`) unless `mac.taskListEngine` holds
+/// another value: `defaults write com.dbakp.taskfold.mac mac.taskListEngine list` brings back the SwiftUI List.
 enum TaskListEngine {
     static let key = "mac.taskListEngine"
     static let appkit = "appkit"
-    static var usesAppKit: Bool { UserDefaults.standard.string(forKey: key) == appkit }
+    static let list = "list"
+    static var usesAppKit: Bool { (UserDefaults.standard.string(forKey: key) ?? appkit) == appkit }
 }
 
 /// What a row needs besides its task: the stores, the list it sits in and the actions it can start.
@@ -19,6 +20,8 @@ enum TaskListEngine {
     var somedayMuted: Set<String>
     var swipe: MacRowSwipeController?
     var reduceMotion = false
+    /// At accessibility text sizes a row shows its whole note, as `TaskRowView` does.
+    var fullNotes = false
     /// A row gesture (swipe button, VoiceOver action) for a task; nil when the task cannot take one now.
     var gesture: (Record) -> ((RowGestureCommand) -> Void)? = { _ in nil }
     init(store: Store, workspace: Workspace, scope: TaskScope, compactDate: Bool) {
@@ -42,7 +45,6 @@ enum TaskListEngine {
     static let secondary = brand(Brand.secondary)
     static let tertiary = brand(Brand.ink, 0.4, dark: 0.45)
     static let overdue = brand(Brand.crimson)
-    static let selection = brand(Brand.ink, 0.06, dark: 0.10)
     static let selectedSecondary = brand(Brand.ink, 0.9)
     static let hover = brand(Brand.ink, 0.05, dark: 0.06)
     static let p1Fill = brand(Brand.crimson, 0.1, dark: 0.16)
@@ -113,6 +115,8 @@ enum TaskListEngine {
     var meta: [Meta] = []
     var note: NSAttributedString?
     var noteLinks: Linkify.Reading?
+    /// The note shows in full (accessibility text sizes) rather than on one line.
+    var fullNote = false
     var parentLine: NSAttributedString?
     var parentLineID: String?
     var indent: CGFloat = 0
@@ -135,7 +139,7 @@ enum TaskListEngine {
     var autoFetch = false
     var dateText: String?
 
-    init(task: Record, context: AppKitRowContext) {
+    init(task: Record, context: AppKitRowContext, fullNote full: (text: String, reading: Linkify.Reading)? = nil) {
         let store = context.store, workspace = context.workspace
         id = task.id; self.task = task
         let planning = TaskRowPlanningRead(task: task, compactDate: context.compactDate)
@@ -221,11 +225,12 @@ enum TaskListEngine {
                              accessibilityLabel: date, identifier: "date-" + task.id, help: "Change date", isDate: true))
         }
         // Note and parent lines.
-        let preview = store.taskNotePreview(task)
+        let preview = full?.text ?? store.taskNotePreview(task)
+        fullNote = full != nil
         if !preview.isEmpty {
-            let noteReading = Linkify.reading(preview)
+            let noteReading = full?.reading ?? Linkify.reading(preview)
             if noteReading.matches.isEmpty {
-                note = NSAttributedString(string: Self.oneLine(preview), attributes: [.font: AKFont.note, .foregroundColor: AKPalette.secondary])
+                note = NSAttributedString(string: full != nil ? preview : Self.oneLine(preview), attributes: [.font: AKFont.note, .foregroundColor: AKPalette.secondary])
             } else {
                 noteLinks = noteReading
                 note = LinkText.attributed(preview, font: AKFont.note, color: .secondaryLabelColor, linkColor: AKPalette.accent, strikethrough: false, preparedLinks: noteReading, autoFetchTitles: autoFetch)
@@ -438,10 +443,18 @@ enum TaskListEngine {
         // With a symbol among them, the List centres the metadata half a point lower on the title's line.
         if iconMeta && (c.note != nil || c.parentLine != nil) { meta = meta.map { ($0.icon?.offsetBy(dx: 0, dy: 0.5), $0.text?.offsetBy(dx: 0, dy: 0.5), $0.pip?.offsetBy(dx: 0, dy: 0.5), $0.frame) } }
         var y = titleHeight + (iconMeta ? 0.5 : 0)
-        if c.note != nil {
+        var noteExtra: CGFloat = 0
+        if let noteText = c.note {
             y += DS.Space.xxs
-            note = NSRect(x: x, y: y, width: column, height: noteLine.height)
-            y += Self.noteHeight
+            var noteHeight = noteLine.height
+            if c.fullNote {
+                let bounds = noteText.boundingRect(with: NSSize(width: column, height: 100_000), options: [.usesLineFragmentOrigin])
+                let lines = max(1, Int((ceil(bounds.height) / noteLine.height).rounded()))
+                noteHeight = CGFloat(lines) * noteLine.height
+                noteExtra = noteHeight - noteLine.height
+            }
+            note = NSRect(x: x, y: y, width: column, height: noteHeight)
+            y += Self.noteHeight + noteExtra
         }
         if c.parentLine != nil {
             y += DS.Space.xxs
@@ -461,7 +474,7 @@ enum TaskListEngine {
         // point that AppKit's text metrics do not reproduce exactly, so they are taken as measured.
         if c.note != nil || c.parentLine != nil {
             let measured: CGFloat = c.note != nil && c.parentLine != nil ? 58 : c.note != nil ? 43 : 42
-            height = measured + (iconMeta ? 0.5 : 0) + titleHeight - titleLine.height + (padding - (DS.Size.rowVerticalPaddingCompact - DS.Space.xxs)) * 2
+            height = measured + noteExtra + (iconMeta ? 0.5 : 0) + titleHeight - titleLine.height + (padding - (DS.Size.rowVerticalPaddingCompact - DS.Space.xxs)) * 2
         } else {
             height = max(DS.Size.rowMinHeight, Self.pixel(natural))
         }
@@ -557,7 +570,23 @@ final class AppKitTaskCell: NSTableCellView {
     private var layoutWidth: CGFloat = -1
     /// Reports a height that differs from the one the table has (a note appeared, a label was renamed).
     var heightChanged: ((String, CGFloat) -> Void)?
-    var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
+    var selected = false { didSet { if selected != oldValue { inkChanged(); if content?.lingering == false { updateMute() } } } }
+    /// Someday work in a project list reads quieter, except while selected.
+    private func updateMute() { alphaValue = content?.muted == true && !selected ? 0.62 : 1 }
+    /// The list has focus in the key window: a selected row is crimson with white ink. Otherwise the selection is the
+    /// system's grey with the row's own ink.
+    var emphasized = false { didSet { if emphasized != oldValue && selected { inkChanged() } } }
+    private var prominent: Bool { selected && emphasized }
+    /// A context menu acts on this row: an outline, white on the crimson selection.
+    var menuTarget = false { didSet { if menuTarget != oldValue { needsDisplay = true } } }
+    private func inkChanged() {
+        needsDisplay = true
+        guard let content else { return }
+        titleText?.updateContent(prominent ? Self.inked(content.title, .white) : content.title)
+        if let noteText, let note = content.note { noteText.updateContent(prominent ? Self.inked(note, NSColor.white.withAlphaComponent(0.9)) : note) }
+        let link = prominent ? NSColor.white : AKPalette.accent
+        for view in [titleText, noteText].compactMap({ $0 }) { view.linkTextAttributes = [.foregroundColor: link, .cursor: NSCursor.pointingHand] }
+    }
     private var hovering = false
     private var checkHover = false
     private var observation = 0
@@ -621,7 +650,7 @@ final class AppKitTaskCell: NSTableCellView {
         let changed = task.id != taskID
         self.context = context
         self.task = task; self.signature = signature
-        if changed { taskID = task.id; hovering = false; checkHover = false; closeSwipe() ; lingerTicket += 1; alphaValue = 1 }
+        if changed { taskID = task.id; hovering = false; checkHover = false; closeSwipe(); lingerTicket += 1; resetFold(); alphaValue = 1 }
         marker.taskID = task.id
         refresh()
     }
@@ -630,7 +659,10 @@ final class AppKitTaskCell: NSTableCellView {
         guard let task, let context else { return }
         observation += 1
         let ticket = observation
-        let made = withObservationTracking { AppKitRowContent(task: task, context: context) } onChange: { [weak self] in
+        let request = context.fullNotes ? context.store.fullTaskNotePreviewRequest(task) : nil
+        if noteRequest != request { noteRequest = request; fullNote = nil; loadFullNote(request) }
+        let full = fullNote.map { (text: $0.text, reading: $0.reading) }
+        let made = withObservationTracking { AppKitRowContent(task: task, context: context, fullNote: full) } onChange: { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { guard let self, self.observation == ticket else { return }; self.refresh() } }
         }
         let previous = content
@@ -640,6 +672,30 @@ final class AppKitTaskCell: NSTableCellView {
         reportedHeight = nil
         needsDisplay = true
         needsLayout = true
+    }
+
+    private var fullNote: (request: TaskNotePreviewReadCache.Request, text: String, reading: Linkify.Reading)?
+    private var noteLoad: Task<Void, Never>?
+    private var noteRequest: TaskNotePreviewReadCache.Request?
+    /// Prepares the whole note off the interface actor, as `TaskRowView` does at accessibility sizes, then redraws.
+    private func loadFullNote(_ request: TaskNotePreviewReadCache.Request?) {
+        noteLoad?.cancel(); noteLoad = nil
+        guard let request, !request.source.text.isEmpty, let store = context?.store else { return }
+        noteLoad = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let text = try await store.prepareFullTaskNotePreview(request)
+                    let reading = try await Linkify.prepareReading(text)
+                    guard !Task.isCancelled, let self, let task = self.task, store.fullTaskNotePreviewRequest(task) == request else { return }
+                    self.fullNote = (request, text, reading)
+                    self.refresh()
+                    return
+                } catch is CancellationError {
+                    if Task.isCancelled { return }
+                    await Task.yield()
+                } catch { return }
+            }
+        }
     }
 
     private var reportedHeight: CGFloat?
@@ -656,7 +712,7 @@ final class AppKitTaskCell: NSTableCellView {
         guard let content, let context else { return }
         // Someday mute, lingering fold, remote highlight.
         let lingeringStarted = content.lingering && previous?.lingering != true && previous?.id == content.id
-        if !content.lingering { alphaValue = content.muted ? 0.62 : 1 } else if !lingeringStarted, previous?.id != content.id { alphaValue = 0 }
+        if !content.lingering { resetFold(); updateMute() } else if !lingeringStarted, previous?.id != content.id { alphaValue = 0 }
         if lingeringStarted { foldAway() }
         if content.highlighted {
             highlight.layer?.backgroundColor = AKPalette.accent.withAlphaComponent(0.10).cgColor
@@ -696,7 +752,8 @@ final class AppKitTaskCell: NSTableCellView {
         setAccessibilityCustomActions(customActions(content))
         // Links: a text view that opens them, in place of the drawn text.
         titleText = linkView(titleText, show: content.titleLinks != nil, text: content.title, lines: 3, identifier: "title-" + content.id, label: content.summary)
-        noteText = linkView(noteText, show: content.noteLinks != nil && content.note != nil, text: content.note ?? NSAttributedString(), lines: 1, identifier: "notes-" + content.id, label: nil)
+        noteText = linkView(noteText, show: content.noteLinks != nil && content.note != nil, text: content.note ?? NSAttributedString(), lines: content.fullNote ? 0 : 1, identifier: "notes-" + content.id, label: nil)
+        if prominent { inkChanged() }
         // The assignee keeps its SwiftUI menu (rare in lists; it owns a popover and photo loading).
         if content.assigned {
             if assignee == nil || assigneeTask != content.task {
@@ -769,7 +826,9 @@ final class AppKitTaskCell: NSTableCellView {
         checkHeight(l)
         let dx = swipeOffset
         highlight.frame = l.content
-        marker.frame = NSRect(x: 0, y: 0, width: 1, height: 1)
+        // The marker spans the row, as the List's row background did, so the scroll memory anchors on a row that is
+        // partly scrolled under the top edge as the List did.
+        marker.frame = NSRect(x: 0, y: 0, width: 1, height: bounds.height)
         check.frame = (l.check ?? .zero).offsetBy(dx: dx, dy: 0)
         disclosureSpot.frame = (l.disclosure ?? .zero).offsetBy(dx: dx, dy: 0)
         if let date = content?.meta.firstIndex(where: \.isDate), l.meta.indices.contains(date) { dateSpot.frame = l.meta[date].frame.offsetBy(dx: dx, dy: 0) } else { dateSpot.frame = .zero }
@@ -800,6 +859,8 @@ final class AppKitTaskCell: NSTableCellView {
         if content.note != nil { children.append(noteText ?? noteElement) }
         if content.parentLine != nil { children.append(parentElement) }
         if let assignee { children.append(assignee) }
+        // Revealed swipe actions are buttons, as the List's were.
+        children.append(contentsOf: swipeButtons as [Any])
         return children
     }
 
@@ -843,26 +904,62 @@ final class AppKitTaskCell: NSTableCellView {
         self.popover = popover
     }
 
-    /// The completed row fades where it is (Reduce Motion's fold). On Today its strip flies to the ring first.
+    /// A completed row folds as `FoldAway` folds a List row: its halves crease flat about the midline, then the strip
+    /// flies to its ring segment on Today or shrinks toward the leading edge and fades elsewhere. Reduce Motion fades it.
     private func foldAway() {
         lingerTicket += 1
         let ticket = lingerTicket
+        resetFold()
         guard let context else { alphaValue = 0; return }
-        let duration = FoldMotion.duration * 0.6
-        if !context.reduceMotion, context.scope == .today, let flight = context.flight, flight.flies(taskID), let window, let root = window.contentView {
+        guard !context.reduceMotion, let fold = makeFold() else {
+            NSAnimationContext.runAnimationGroup { animation in
+                animation.duration = FoldMotion.duration * 0.6
+                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                self.animator().alphaValue = 0
+            }
+            return
+        }
+        let crease = FoldMotion.creaseDuration
+        fold.crease(duration: crease)
+        let flight = context.scope == .today ? context.flight : nil
+        if let flight, flight.flies(taskID) {
             let id = taskID, hue = DS.Palette.project(context.store.record("projects", id: task?.string("project_id") ?? ""))
-            DispatchQueue.main.asyncAfter(deadline: .now() + FoldMotion.creaseDuration) { [weak self] in
-                guard let self, self.lingerTicket == ticket, self.window != nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + crease * 0.92) { [weak self] in
+                guard let self, self.lingerTicket == ticket, let window = self.window, let root = window.contentView else { return }
                 let rect = self.convert(self.currentLayout().content, to: nil)
                 let global = CGRect(x: rect.minX, y: root.bounds.height - rect.maxY, width: rect.width, height: rect.height)
-                if flight.launch(id: id, from: global, hue: hue) { self.alphaValue = 0 }
+                if flight.launch(id: id, from: global, hue: hue) { self.resetFold(); self.alphaValue = 0 }
+                else { self.foldLayers?.travel(duration: FoldMotion.flightDuration, delay: crease * 0.8 - crease * 0.92) }
             }
+        } else {
+            fold.travel(duration: FoldMotion.flightDuration, delay: crease * 0.8)
         }
-        NSAnimationContext.runAnimationGroup { animation in
-            animation.duration = duration
-            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            self.animator().alphaValue = 0
-        }
+    }
+
+    private var foldLayers: AppKitFoldLayers?
+    /// While the halves show, the row's own drawing and text views are hidden behind them.
+    private var folding: Bool { foldLayers != nil }
+    private func makeFold() -> AppKitFoldLayers? {
+        guard let layer, window != nil else { return nil }
+        let box = currentLayout().content
+        guard box.width > 1, box.height > 1, let rep = bitmapImageRepForCachingDisplay(in: box) else { return nil }
+        cacheDisplay(in: box, to: rep)
+        guard let image = rep.cgImage else { return nil }
+        let fold = AppKitFoldLayers(image: image, frame: box, scale: window?.backingScaleFactor ?? 2)
+        layer.addSublayer(fold.host)
+        foldLayers = fold
+        for view in [titleText, noteText, assignee] as [NSView?] { view?.isHidden = true }
+        highlight.isHidden = true
+        needsDisplay = true
+        return fold
+    }
+    private func resetFold() {
+        guard let foldLayers else { return }
+        foldLayers.host.removeFromSuperlayer()
+        self.foldLayers = nil
+        for view in [titleText, noteText, assignee] as [NSView?] { view?.isHidden = false }
+        highlight.isHidden = false
+        needsDisplay = true
     }
 
     // MARK: Hover
@@ -888,6 +985,8 @@ final class AppKitTaskCell: NSTableCellView {
         if let flight = context?.flight, flight.hoveredID == taskID { flight.hoveredID = nil }
         popover?.close(); popover = nil
         observation += 1
+        lingerTicket += 1; resetFold()
+        noteLoad?.cancel(); noteLoad = nil; fullNote = nil; noteRequest = nil
         // A cell waiting for reuse must not be taken for its last task by the scroll memory.
         marker.taskID = ""
     }
@@ -961,7 +1060,7 @@ final class AppKitTaskCell: NSTableCellView {
     // MARK: Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let content else { return }
+        guard let content, !folding else { return }
         let l = currentLayout()
         let box = l.content
         // Swipe actions behind the row, clipped to its 6 pt corners.
@@ -984,35 +1083,54 @@ final class AppKitTaskCell: NSTableCellView {
         let transform = NSAffineTransform(); transform.translateX(by: swipeOffset, yBy: 0)
         NSGraphicsContext.saveGraphicsState()
         if swipeOffset != 0 { NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6).addClip(); transform.concat() }
-        // Selection, or Today's hover wash.
-        if selected { AKPalette.selection.setFill(); NSBezierPath(roundedRect: box, xRadius: DS.Radius.s, yRadius: DS.Radius.s).fill() }
+        // Selection (crimson while the list has focus, else the system's unemphasized grey), or Today's hover wash.
+        let white = NSColor.white, softWhite = NSColor.white.withAlphaComponent(0.9)
+        if selected {
+            (prominent ? AKPalette.accent : NSColor.unemphasizedSelectedContentBackgroundColor).setFill()
+            NSBezierPath(roundedRect: box, xRadius: DS.Radius.s, yRadius: DS.Radius.s).fill()
+        }
         else if content.todayRow, let flight = context?.flight, flight.hoveredID == taskID {
             AKPalette.hover.setFill(); NSBezierPath(roundedRect: box, xRadius: DS.Radius.s, yRadius: DS.Radius.s).fill()
         }
         if let rect = l.disclosure, let expanded = content.disclosure, let image = AKSymbol.image(expanded ? "chevron.down" : "chevron.right", size: AKFont.chevron.pointSize, weight: .medium) {
             let size = image.size
-            AKSymbol.draw(image, in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height), color: selected ? AKPalette.primary : AKPalette.secondary)
+            AKSymbol.draw(image, in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height), color: prominent ? white : selected ? AKPalette.primary : AKPalette.secondary)
         }
         if let rect = l.check { drawCheck(in: rect, content: content) }
         if let rect = l.icon, let image = AKSymbol.image(content.heading ? "textformat" : "questionmark.square", size: AKFont.title.pointSize) {
             let size = image.size
-            AKSymbol.draw(image, in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height), color: selected ? AKPalette.primary : AKPalette.secondary)
+            AKSymbol.draw(image, in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height), color: prominent ? white : selected ? AKPalette.primary : AKPalette.secondary)
         }
         if let rect = l.dot, let color = content.dot { color.setFill(); NSBezierPath(ovalIn: rect).fill() }
-        if titleText == nil { (selected && content.checked ? Self.recolored(content.title, AKPalette.primary) : content.title).draw(with: l.title, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
-        if let rect = l.labels, let labels = content.labels { labels.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
+        if titleText == nil { (prominent ? Self.inked(content.title, white) : selected && content.checked ? Self.recolored(content.title, AKPalette.primary) : content.title).draw(with: l.title, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
+        if let rect = l.labels, let labels = content.labels { (prominent ? Self.inked(labels, NSColor.white.withAlphaComponent(0.85)) : labels).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
         for (index, item) in content.meta.enumerated() where l.meta.indices.contains(index) {
             let placed = l.meta[index]
             // A deadline reads in ink on a selected row.
             let deadline = selected && item.identifier?.hasPrefix("deadline-") == true
-            if let rect = placed.icon, let icon = item.icon { AKSymbol.draw(icon, in: rect, color: deadline ? AKPalette.primary : AKPalette.secondary) }
-            if let rect = placed.text, let text = item.text { (deadline ? Self.recolored(text, AKPalette.primary) : text).draw(with: rect, options: [.usesLineFragmentOrigin]) }
+            if let rect = placed.icon, let icon = item.icon { AKSymbol.draw(icon, in: rect, color: prominent ? softWhite : deadline ? AKPalette.primary : AKPalette.secondary) }
+            if let rect = placed.text, let text = item.text { (prominent ? Self.inked(text, item.isDate ? white : softWhite) : deadline ? Self.recolored(text, AKPalette.primary) : text).draw(with: rect, options: [.usesLineFragmentOrigin]) }
             if let rect = placed.pip, let color = item.pip { color.setFill(); NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5).fill() }
         }
         // A selected row keeps ink: its note and parent lines read at 90% ink, its title in full ink.
-        if noteText == nil, let rect = l.note, let note = content.note { (selected ? Self.recolored(note, AKPalette.selectedSecondary) : note).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
-        if let rect = l.parent, let parent = content.parentLine { (selected ? Self.recolored(parent, AKPalette.selectedSecondary) : parent).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
+        if noteText == nil, let rect = l.note, let note = content.note { (prominent ? Self.inked(note, softWhite) : selected ? Self.recolored(note, AKPalette.selectedSecondary) : note).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
+        if let rect = l.parent, let parent = content.parentLine { (prominent ? Self.inked(parent, softWhite) : selected ? Self.recolored(parent, AKPalette.selectedSecondary) : parent).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]) }
+        if menuTarget {
+            (prominent ? white : AKPalette.accent).setStroke()
+            let outline = NSBezierPath(roundedRect: box.insetBy(dx: 1, dy: 1), xRadius: DS.Radius.s, yRadius: DS.Radius.s)
+            outline.lineWidth = 2
+            outline.stroke()
+        }
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// Every run in `color`, links included, for a row on the crimson selection.
+    static func inked(_ text: NSAttributedString, _ color: NSColor) -> NSAttributedString {
+        let copy = NSMutableAttributedString(attributedString: text)
+        let all = NSRange(location: 0, length: copy.length)
+        copy.addAttribute(.foregroundColor, value: color, range: all)
+        copy.enumerateAttribute(.strikethroughStyle, in: all) { value, range, _ in if value != nil { copy.addAttribute(.strikethroughColor, value: color, range: range) } }
+        return copy
     }
 
     static func recolored(_ text: NSAttributedString, _ color: NSColor) -> NSAttributedString {
@@ -1037,11 +1155,11 @@ final class AppKitTaskCell: NSTableCellView {
             return
         }
         let p = content.priority
-        if p == 1 { AKPalette.p1Fill.setFill(); NSBezierPath(ovalIn: circle).fill() }
+        if p == 1 && !prominent { AKPalette.p1Fill.setFill(); NSBezierPath(ovalIn: circle).fill() }
         let width: CGFloat = p == 1 ? 1.6 : 1.3
         let ring = NSBezierPath(ovalIn: circle.insetBy(dx: width / 2, dy: width / 2))
         ring.lineWidth = width
-        (p == 1 ? AKPalette.overdue : p == 2 ? AKPalette.p2Ring : AKPalette.quietRing).setStroke()
+        (prominent ? NSColor.white : p == 1 ? AKPalette.overdue : p == 2 ? AKPalette.p2Ring : AKPalette.quietRing).setStroke()
         ring.stroke()
         if checkHover {
             let tick = NSBezierPath()
@@ -1049,7 +1167,7 @@ final class AppKitTaskCell: NSTableCellView {
             tick.line(to: NSPoint(x: circle.minX + size * 0.42, y: circle.minY + size * 0.72))
             tick.line(to: NSPoint(x: circle.minX + size * 0.78, y: circle.minY + size * 0.32))
             tick.lineWidth = max(1.6, size * 0.11); tick.lineCapStyle = .round; tick.lineJoinStyle = .round
-            (p < 4 ? AKPalette.priority(p) : AKPalette.tertiary).withAlphaComponent(0.5).setStroke()
+            (prominent ? NSColor.white : p < 4 ? AKPalette.priority(p) : AKPalette.tertiary).withAlphaComponent(prominent ? 0.7 : 0.5).setStroke()
             tick.stroke()
         }
     }
@@ -1060,10 +1178,88 @@ final class AppKitTaskRowView: NSTableRowView {
     override var isSelected: Bool {
         didSet { for case let cell as AppKitTaskCell in subviews { cell.selected = isSelected } }
     }
+    /// Set by the table's coordinator: the list is first responder in the key window.
+    var listEmphasized = false {
+        didSet { for case let cell as AppKitTaskCell in subviews { cell.emphasized = listEmphasized } }
+    }
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
         (subview as? AppKitTaskCell)?.selected = isSelected
+        (subview as? AppKitTaskCell)?.emphasized = listEmphasized
+        (subview as? AppKitTaskCell)?.menuTarget = menuTarget
+    }
+    /// The rows a context menu acts on carry the outline the List drew around them while the menu is open.
+    var menuTarget = false {
+        didSet { for case let cell as AppKitTaskCell in subviews { cell.menuTarget = menuTarget } }
     }
     override func drawSelection(in dirtyRect: NSRect) {}
     override func drawBackground(in dirtyRect: NSRect) {}
+}
+
+/// The two halves of a folding row (see `FoldHalves`): the top half turns about its bottom edge and the bottom half about
+/// its top edge, each shaded as it turns, then the folded strip shrinks toward the leading edge and fades.
+@MainActor final class AppKitFoldLayers {
+    let host = CALayer()
+    private let top = CALayer(), bottom = CALayer()
+    private let topShade = CAGradientLayer(), bottomShade = CAGradientLayer()
+    init(image: CGImage, frame: CGRect, scale: CGFloat) {
+        host.frame = frame
+        host.anchorPoint = CGPoint(x: 0, y: 0.5)
+        host.position = CGPoint(x: frame.minX, y: frame.midY)
+        let w = frame.width, h = frame.height
+        let pixelsHigh = image.height, half = pixelsHigh / 2
+        let upper = image.cropping(to: CGRect(x: 0, y: 0, width: image.width, height: half))
+        let lower = image.cropping(to: CGRect(x: 0, y: half, width: image.width, height: pixelsHigh - half))
+        var perspective = CATransform3DIdentity
+        perspective.m34 = -1 / max(w, 1) * 0.85
+        host.sublayerTransform = perspective
+        for (layer, contents, anchorY, y) in [(top, upper, CGFloat(1), CGFloat(0)), (bottom, lower, CGFloat(0), h / 2)] {
+            layer.contents = contents
+            layer.contentsScale = scale
+            layer.contentsGravity = .resize
+            layer.anchorPoint = CGPoint(x: 0.5, y: anchorY)
+            layer.bounds = CGRect(x: 0, y: 0, width: w, height: h / 2)
+            layer.position = CGPoint(x: w / 2, y: y + anchorY * h / 2)
+            host.addSublayer(layer)
+        }
+        for (shade, layer, colors) in [(topShade, top, [0.0, 0.10]), (bottomShade, bottom, [0.28, 0.12])] {
+            shade.frame = layer.bounds
+            shade.colors = colors.map { NSColor.black.withAlphaComponent($0).cgColor }
+            shade.opacity = 0
+            layer.addSublayer(shade)
+        }
+    }
+    private static func rotation(_ degrees: CGFloat) -> CATransform3D { CATransform3DMakeRotation(degrees * .pi / 180, 1, 0, 0) }
+    func crease(duration: Double) {
+        CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+        for (layer, degrees) in [(top, CGFloat(-84)), (bottom, CGFloat(84))] {
+            let turn = CASpringAnimation(perceptualDuration: duration, bounce: 0.08)
+            turn.keyPath = "transform"
+            turn.fromValue = CATransform3DIdentity
+            turn.toValue = Self.rotation(degrees)
+            layer.transform = Self.rotation(degrees)
+            layer.add(turn, forKey: "crease")
+        }
+        for shade in [topShade, bottomShade] {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0; fade.toValue = 1; fade.duration = duration
+            shade.opacity = 1
+            shade.add(fade, forKey: "shade")
+        }
+    }
+    func travel(duration: Double, delay: Double) {
+        CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+        let start = CACurrentMediaTime() + max(0, delay)
+        let shrink = CASpringAnimation(perceptualDuration: duration, bounce: 0.05)
+        shrink.keyPath = "transform.scale.x"
+        shrink.fromValue = 1; shrink.toValue = 0.4
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1; fade.toValue = 0; fade.duration = duration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        for animation in [shrink, fade] as [CABasicAnimation] { animation.beginTime = start; animation.fillMode = .backwards }
+        host.transform = CATransform3DMakeScale(0.4, 1, 1)
+        host.opacity = 0
+        host.add(shrink, forKey: "shrink")
+        host.add(fade, forKey: "fade")
+    }
 }
