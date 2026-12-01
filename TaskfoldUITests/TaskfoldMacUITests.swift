@@ -267,12 +267,14 @@ final class TaskfoldMacUITests: XCTestCase {
             XCTAssertTrue(input.waitForExistence(timeout: 5))
             input.click(); input.typeText(title)
             app.buttons["quickAddSubmit"].click()
+            // The new task is selected; Return opens its details popover.
+            sleep(1); app.typeKey(.return, modifierFlags: [])
             let editor = app.descendants(matching: .any)["taskTitle"].firstMatch
             XCTAssertTrue(editor.waitForExistence(timeout: 5))
             let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", title), object: editor)
             XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed,
-                           "New capture must show its inspector without navigating or reselecting")
-            XCTAssertFalse(app.textNamed("No Task Selected").exists)
+                           "New capture must show its details without navigating or reselecting")
+            app.typeKey(.escape, modifierFlags: [])
         }
     }
 
@@ -1149,7 +1151,7 @@ final class TaskfoldMacUITests: XCTestCase {
         let row = app.staticTexts["title-drag-fixture-1"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Fixture rows should appear\n" + app.debugDescription.prefix(6000))
         row.click()
-        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5), "Clicking a row should select it and show it in the inspector")
+        XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists, "Clicking a row only selects it; no details open")
         sleep(2) // Let native selection appearance settle before the visual attachment.
         let contrast = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         contrast.name = "Selected row contrast"; contrast.lifetime = .keepAlways; add(contrast)
@@ -1248,7 +1250,9 @@ final class TaskfoldMacUITests: XCTestCase {
         sleep(1)
         XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists, "A link click must not select the row: \(opened.value.debugDescription)")
         app.staticTexts["title-link-1"].click()
-        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5), "Plain rows still select on click")
+        XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists, "A click only selects; details open on Return or double-click")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5), "Return opens the selected row's details popover")
     }
 
     /// Plan Your Day walks overdue and today's tasks; Space completes the current card and the list reflects it.
@@ -1338,7 +1342,11 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists)
         row.click()
-        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists, "A click only selects")
+        row.doubleClick()
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5), "Double-click opens the details popover")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["taskTitle"].firstMatch, timeout: 5), "Esc closes the popover")
         app.typeKey("n", modifierFlags: .command)
         let input = app.textFields["quickAdd"]
         input.click(); input.typeText("Unfinished today draft")
