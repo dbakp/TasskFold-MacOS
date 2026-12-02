@@ -96,16 +96,46 @@ final class ChildRowsUITests: XCTestCase {
         XCTAssertTrue(eventually { last.frame.minY > second.frame.minY }, "Undo restores the order")
     }
 
-    /// Indent and outdent with ⌘] and ⌘[: the task nests under the one above it and comes back.
+    /// Selects a row with a single click only (the details popover stays closed).
+    @MainActor private func click(_ app: XCUIApplication, _ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = app.staticTexts["title-" + id]
+        XCTAssertTrue(row.waitForExistence(timeout: 12), app.debugDescription, file: file, line: line)
+        row.click()
+    }
+    private func childSummary(_ app: XCUIApplication) -> String { let c = element(app, "childSummary-" + parent); return c.exists ? c.shownText : "" }
+
+    /// Runs Task ▸ Indent Task or Outdent Task, the menu items that carry ⌘] and ⌘[. XCUITest cannot type the bracket keys on a
+    /// layout that has no bracket without Option (Danish, for one), so the tests invoke the same menu items; the shortcuts are
+    /// attached to exactly these items.
+    @MainActor private func taskMenu(_ app: XCUIApplication, _ item: String, file: StaticString = #filePath, line: UInt = #line) {
+        app.menuBars.menuBarItems["Task"].click()
+        let entry = app.menuBars.menuItems[item]
+        XCTAssertTrue(entry.waitForExistence(timeout: 3), "Task menu has \(item)", file: file, line: line)
+        XCTAssertTrue(entry.isEnabled, "\(item) is enabled for the selected task", file: file, line: line)
+        entry.click()
+    }
+
+    /// Indent and outdent (⌘] and ⌘[, Task menu) on a selected row (details closed): the task nests under the one above it and comes back.
     @MainActor func testIndentAndOutdentWithShortcuts() throws {
         let app = launch(); defer { app.terminate() }
+        click(app, catering)
+        XCTAssertFalse(element(app, "taskTitle").exists, "A click only selects")
+        taskMenu(app, "Indent Task")
+        XCTAssertTrue(eventually { childSummary(app).contains("0 of 6") }, "Indent makes it a subtask of the task above, so the parent counts six\n" + app.debugDescription)
+        XCTAssertTrue(eventually { !app.staticTexts["title-" + catering].exists }, "The folded parent hides the new child")
+        app.buttons["expand-" + parent].click()
+        XCTAssertTrue(app.staticTexts["title-" + catering].waitForExistence(timeout: 5))
+        click(app, catering)
+        taskMenu(app, "Outdent Task")
+        XCTAssertTrue(eventually { childSummary(app).contains("0 of 5") }, "⌘[ lifts it back to the list")
+    }
+
+    /// Indent also works while the details popover is open (its title field is focused, as it is on opening).
+    @MainActor func testIndentWithDetailsOpen() throws {
+        let app = launch(); defer { app.terminate() }
         select(app, catering)
-        XCTAssertFalse(app.buttons["subtaskOf"].exists)
-        app.typeKey("]", modifierFlags: .command)
-        XCTAssertTrue(app.buttons["subtaskOf"].waitForExistence(timeout: 6), "⌘] makes it a subtask of the task above\n" + app.debugDescription)
-        XCTAssertEqual(app.buttons["subtaskOf"].label, "Subtask of Prepare the Q4 offsite")
-        app.typeKey("[", modifierFlags: .command)
-        XCTAssertTrue(eventually { !app.buttons["subtaskOf"].exists }, "⌘[ lifts it back to the list")
+        taskMenu(app, "Indent Task")
+        XCTAssertTrue(eventually { childSummary(app).contains("0 of 6") }, "Indent Task nests the task while its details are open")
     }
 
     /// A child dated today shows in Today by its own date, with the "↳ Parent" line.
