@@ -155,7 +155,7 @@ enum TaskListEngine {
         autoFetch = store.mayAutoFetchLinkTitles(task)
         // Indent, disclosure and the project dot, as `TaskRowView` lays them out for a list row.
         let steps = workspace.rowIndent(task)
-        if !workspace.hierarchyFilter && !workspace.independentWorkRow(task) && steps > 0 { indent = CGFloat(min(steps, 5)) * 24 - 10 }
+        if !workspace.hierarchyFilter && (workspace.nestedRowsList || !workspace.independentWorkRow(task)) && steps > 0 { indent = CGFloat(min(steps, 5)) * 24 - 10 }
         if workspace.canExpandTask(task) { disclosure = workspace.expandedTasks.contains(task.id) }
         else if workspace.nestedListReservesDisclosure { reservesDisclosure = true }
         let mixes: Bool = { switch context.scope { case .project, .inbox: return false; default: return true } }()
@@ -247,7 +247,8 @@ enum TaskListEngine {
                 parentSummary = String(line.dropFirst(2))
             }
         }
-        if parentLine == nil, workspace.section == .assigned || workspace.hierarchyPresentation, let parent = workspace.parentTitle(task.id) {
+        // A nested list shows a child under its parent, so it needs neither the indent opt-out nor a parent line.
+        if parentLine == nil, !workspace.nestedRowsList, workspace.section == .assigned || workspace.hierarchyPresentation, let parent = workspace.parentTitle(task.id) {
             parentLine = text(parent)
         }
         // VoiceOver: title, priority, date, project, labels, then note or subtask state.
@@ -261,7 +262,7 @@ enum TaskListEngine {
         if let marker { parts.append(marker.label) }
         if !labelNames.isEmpty { parts.append("labels " + labelNames.joined(separator: ", ")) }
         if progress.total > 0 { parts.append("\(progress.completed) of \(progress.total) subtasks done") } else if !preview.isEmpty { parts.append("has note") }
-        if workspace.hierarchyPresentation, let parent = workspace.parentTitle(task.id) { parts.append("Subtask of " + parent) }
+        if !workspace.nestedRowsList, workspace.hierarchyPresentation, let parent = workspace.parentTitle(task.id) { parts.append("Subtask of " + parent) }
         else if let parentSummary { parts.append("Subtask of " + parentSummary) }
         summary = parts.joined(separator: ", ")
     }
@@ -275,7 +276,7 @@ enum TaskListEngine {
         title = NSAttributedString(string: task.title, attributes: [.font: heading ? AKFont.heading : AKFont.title])
         if !store.taskNotePreview(task).isEmpty { note = NSAttributedString(string: " ") }
         if !workspace.nestedRowsList, !store.breadcrumb(of: task.id).isEmpty { parentLine = NSAttributedString(string: " ") }
-        else if workspace.section == .assigned || workspace.hierarchyPresentation, workspace.parentTitle(task.id) != nil { parentLine = NSAttributedString(string: " ") }
+        else if !workspace.nestedRowsList, workspace.section == .assigned || workspace.hierarchyPresentation, workspace.parentTitle(task.id) != nil { parentLine = NSAttributedString(string: " ") }
         // A symbol in the metadata makes a taller row half a point taller still.
         if note != nil || parentLine != nil {
             let symbol = !task.string("deadline_date").isEmpty || task["is_recurring"].flag || !task["comments"].list.isEmpty || !task["attachments"].list.isEmpty

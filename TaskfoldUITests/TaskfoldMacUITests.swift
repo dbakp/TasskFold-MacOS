@@ -204,6 +204,8 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(capture.waitForExistence(timeout: 5))
         capture.typeText("Inspector keyboard regression")
         app.buttons["quickAddSubmit"].click()
+        // The new task is selected; Return opens its details popover.
+        sleep(1); app.typeKey(.return, modifierFlags: [])
         let title = app.textFields["taskTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         title.click(); app.typeKey("a", modifierFlags: .command)
@@ -443,23 +445,23 @@ final class TaskfoldMacUITests: XCTestCase {
         let input = app.textFields["quickAdd"]; XCTAssertTrue(input.waitForExistence(timeout: 5)); input.click()
         let name = "Boundary review " + String(UUID().uuidString.prefix(6))
         input.typeText(name + " every day from 3 January 2028 until 5 January 2028 for 3 occurrences {6 January 2028} ~25m")
-        let summary = app.staticTexts["quickRepeatSummary"]; XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        let summary = app.descendants(matching: .any)["quickRepeatSummary"].firstMatch; XCTAssertTrue(summary.waitForExistence(timeout: 5))
         XCTAssertTrue(summary.shownText.contains("2028-01-05")); XCTAssertTrue(summary.shownText.contains("3 left"))
-        app.buttons["quickAddSubmit"].click(); app.outlines["Sidebar"].staticTexts["Inbox"].firstMatch.click(); XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click()
+        app.buttons["quickAddSubmit"].click(); app.outlines["Sidebar"].staticTexts["Inbox"].firstMatch.click(); XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click(); openDetails(app)
         let link = app.buttons["taskRepeat"]
         openChip(app, "taskDate")
-        XCTAssertTrue(link.isHittable); link.click(); XCTAssertTrue(app.staticTexts["repeatRuleSummary"].waitForExistence(timeout: 5))
+        XCTAssertTrue(link.isHittable); link.click(); XCTAssertTrue(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue((link.value as? String)?.hasPrefix("Expanded.") == true)
         link.click()
         XCTAssertTrue((link.value as? String)?.hasPrefix("Collapsed.") == true)
-        XCTAssertFalse(app.staticTexts["repeatRuleSummary"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.exists)
         XCTAssertEqual(app.textFields["taskTitle"].value as? String, name, "Space on Repeat must not complete the selected task")
         link.click()
-        XCTAssertTrue(app.staticTexts["repeatRuleSummary"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["repeatRuleSummary"].shownText.contains("2028-01-05")); XCTAssertTrue(app.staticTexts["repeatRuleSummary"].shownText.contains("3 left"))
-        app.terminate(); app.launchArguments = ["--uitesting", "--section=inbox"]; app.launch(); XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click()
+        XCTAssertTrue(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.shownText.contains("2028-01-05")); XCTAssertTrue(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.shownText.contains("3 left"))
+        app.terminate(); app.launchArguments = ["--uitesting", "--section=inbox"]; app.launch(); XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click(); openDetails(app)
         openChip(app, "taskDate"); if link.isHittable { link.click() }
-        XCTAssertTrue(app.staticTexts["repeatRuleSummary"].waitForExistence(timeout: 5)); XCTAssertTrue(app.staticTexts["repeatRuleSummary"].shownText.contains("2028-01-05")); app.terminate()
+        XCTAssertTrue(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.waitForExistence(timeout: 5)); XCTAssertTrue(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.shownText.contains("2028-01-05")); app.terminate()
     }
 
     @MainActor func testRecurrenceCaptureInspectorAndRelaunch() throws {
@@ -468,26 +470,26 @@ final class TaskfoldMacUITests: XCTestCase {
         let input = app.textFields["quickAdd"]; XCTAssertTrue(input.waitForExistence(timeout: 5)); input.click()
         let name = "Studio review " + String(UUID().uuidString.prefix(6))
         input.typeText(name + " every 2 months on last friday starting 2027-01-01 until 2027-06-30 for 3 occurrences")
-        XCTAssertTrue(app.staticTexts["quickRepeatSummary"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["quickRepeatSummary"].shownText.contains("Last Friday"))
+        XCTAssertTrue(app.descendants(matching: .any)["quickRepeatSummary"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["quickRepeatSummary"].firstMatch.shownText.contains("Last Friday"))
         app.buttons["quickAddSubmit"].click(); app.outlines["Sidebar"].staticTexts["Inbox"].firstMatch.click()
-        XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click()
+        XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click(); openDetails(app)
         let link = app.buttons["taskRepeat"]
         openChip(app, "taskDate")
         XCTAssertTrue(link.isHittable); link.click()
-        XCTAssertTrue(app.staticTexts["repeatRuleSummary"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["repeatRuleSummary"].shownText.contains("3 left"))
+        XCTAssertTrue(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.shownText.contains("3 left"))
         app.typeKey(.escape, modifierFlags: []); app.outlines["Sidebar"].staticTexts["Today"].firstMatch.click(); app.terminate(); app.launchArguments = ["--uitesting", "--section=inbox"]; app.launch()
-        XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click()
+        XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click(); openDetails(app)
         openChip(app, "taskDate")
-        link.click(); XCTAssertTrue(app.staticTexts["repeatRuleSummary"].shownText.contains("Last Friday")); app.terminate()
+        link.click(); XCTAssertTrue(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch.shownText.contains("Last Friday")); app.terminate()
     }
 
     @MainActor func testInboxReviewMoveKeepCompleteUndoAndRelaunch() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--widget-action-testing", "--inbox-review-testing", "--inbox-review-seed"]; app.launch()
         XCTAssertTrue(app.staticTexts["inboxProjection"].waitForExistence(timeout: 10)); XCTAssertEqual(app.staticTexts["inboxProjection"].shownText, "Inbox: 3")
         let plan = app.staticTexts["inboxFixturePlan"].shownText
-        app.buttons["reviewInbox"].click(); XCTAssertTrue(app.staticTexts["inboxReviewTitle"].waitForExistence(timeout: 5))
+        app.menuButtons["viewOptionsMenu"].click(); app.menuItems["reviewInbox"].click(); XCTAssertTrue(app.staticTexts["inboxReviewTitle"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["inboxReviewTitle"].shownText, "Inbox launch notes")
         app.menuButtons["inboxReviewMove"].click(); sleep(1); let studio = app.menuItems.matching(NSPredicate(format: "identifier BEGINSWITH %@", "inboxReviewProject-")).firstMatch; XCTAssertTrue(studio.waitForExistence(timeout: 5)); XCTAssertEqual(studio.title, "Studio"); studio.click()
         sleep(1); XCTAssertEqual(app.staticTexts["inboxReviewTitle"].shownText, "Inbox studio sketch"); app.buttons["inboxReviewKeep"].click()
@@ -498,7 +500,7 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["inboxProjection"].shownText, "Inbox: 1"); XCTAssertEqual(app.staticTexts["inboxFixturePlan"].shownText, plan)
         app.terminate(); app.launchArguments.removeAll { $0 == "--inbox-review-seed" }; app.launchArguments.append("--section=inbox"); app.launch()
         XCTAssertTrue(app.staticTexts["inboxProjection"].waitForExistence(timeout: 10)); XCTAssertEqual(app.staticTexts["inboxProjection"].shownText, "Inbox: 1")
-        app.buttons["reviewInbox"].click(); XCTAssertTrue(app.staticTexts["inboxReviewTitle"].waitForExistence(timeout: 5))
+        app.menuButtons["viewOptionsMenu"].click(); app.menuItems["reviewInbox"].click(); XCTAssertTrue(app.staticTexts["inboxReviewTitle"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["inboxReviewTitle"].shownText, "Inbox studio sketch"); app.buttons["inboxReviewClose"].click(); app.terminate()
     }
 
@@ -507,14 +509,14 @@ final class TaskfoldMacUITests: XCTestCase {
         let first = app.textNamed("Prepare launch"), second = app.textNamed("Review copy")
         XCTAssertTrue(first.waitForExistence(timeout: 10)); first.click()
         XCUIElement.perform(withKeyModifiers: [.command]) { second.click() }
-        XCTAssertTrue(app.buttons["bulkDeadlines"].waitForExistence(timeout: 5)); app.buttons["bulkDeadlines"].click()
+        openBatchDeadlines(app)
         XCTAssertTrue(app.buttons["bulkDeadlineApply"].waitForExistence(timeout: 5)); app.buttons["bulkDeadlineApply"].click()
-        XCTAssertTrue(app.links["undoConfirmation"].waitForExistence(timeout: 5)); app.links["undoConfirmation"].click()
+        XCTAssertTrue(app.descendants(matching: .any)["undoConfirmation"].firstMatch.waitForExistence(timeout: 5)); app.descendants(matching: .any)["undoConfirmation"].firstMatch.click()
         app.typeKey("z", modifierFlags: [.command, .shift])
         app.terminate(); app.launchArguments = ["--uitesting", "--section=inbox"]; app.launch()
         XCTAssertTrue(first.waitForExistence(timeout: 10)); first.click()
         XCUIElement.perform(withKeyModifiers: [.command]) { second.click() }
-        app.buttons["bulkDeadlines"].click()
+        openBatchDeadlines(app)
         XCTAssertFalse(app.textNamed("No deadline").exists)
         XCTAssertFalse(app.buttons["bulkDeadlineApply"].isEnabled); app.buttons["bulkDeadlineCancel"].click(); app.terminate()
     }
@@ -528,14 +530,14 @@ final class TaskfoldMacUITests: XCTestCase {
         let chips = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "decline-reminder_specs:"))
         XCTAssertTrue(chips.firstMatch.waitForExistence(timeout: 5)); XCTAssertEqual(chips.count, 3)
         app.buttons["quickAddSubmit"].click(); app.outlines["Sidebar"].staticTexts["Inbox"].firstMatch.click()
-        XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click()
+        XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click(); openDetails(app)
         let link = inspectorProperty(app, "taskReminders")
         for _ in 0..<6 where !link.isHittable { app.scrollViews.element(boundBy: max(0, app.scrollViews.count - 1)).swipeUp() }
         XCTAssertTrue(link.isHittable); link.click()
         XCTAssertTrue(app.buttons["30 min before"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@ OR label BEGINSWITH %@", "Fixed instant", "Fixed instant")).count, 2)
         app.buttons["Done"].click(); app.terminate(); app.launchArguments = ["--uitesting", "--section=inbox"]; app.launch()
-        XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click()
+        XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); app.textNamed(name).click(); openDetails(app)
         for _ in 0..<6 where !link.isHittable { app.scrollViews.element(boundBy: max(0, app.scrollViews.count - 1)).swipeUp() }
         link.click(); XCTAssertTrue(app.buttons["30 min before"].waitForExistence(timeout: 5)); app.terminate()
     }
@@ -543,7 +545,7 @@ final class TaskfoldMacUITests: XCTestCase {
     @MainActor func testIndependentReminderEditorValidationAutosaveAndRelaunch() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--reminder-fixture"]; app.launch(); defer { app.terminate() }
         let title = app.staticTexts["title-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10)); title.click()
+        XCTAssertTrue(title.waitForExistence(timeout: 10)); title.click(); openDetails(app)
         let reminders = inspectorProperty(app, "taskReminders")
         for _ in 0..<6 where !reminders.isHittable { app.scrollViews.element(boundBy: max(0, app.scrollViews.count - 1)).swipeUp() }; reminders.click()
         app.buttons["reminderAdd"].click(); app.popUpButtons["reminderKind"].click(); app.menuItems["Repeats"].click()
@@ -553,7 +555,7 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reminderSave"].isEnabled); XCTAssertTrue(app.staticTexts["reminderRepeatSummary"].shownText.contains("5 occurrences total")); app.buttons["reminderSave"].click()
         XCTAssertTrue(app.buttons["reminderEdit-1"].waitForExistence(timeout: 5)); app.buttons["Done"].click(); app.outlines["Sidebar"].staticTexts["Today"].firstMatch.click()
         app.terminate(); app.launchArguments = ["--uitesting", "--section=inbox"]; app.launch()
-        XCTAssertTrue(title.waitForExistence(timeout: 10)); title.click()
+        XCTAssertTrue(title.waitForExistence(timeout: 10)); title.click(); openDetails(app)
         for _ in 0..<6 where !reminders.isHittable { app.scrollViews.element(boundBy: max(0, app.scrollViews.count - 1)).swipeUp() }; reminders.click()
         app.buttons["reminderEdit-1"].click(); XCTAssertEqual(rule.value as? String, "every 2 weeks on monday and friday for 5 occurrences")
         app.buttons["Cancel"].click(); app.buttons["reminderDelete-1"].click(); XCTAssertFalse(app.buttons["reminderEdit-1"].exists); app.buttons["Done"].click()
@@ -562,7 +564,7 @@ final class TaskfoldMacUITests: XCTestCase {
     @MainActor func testMultipleRemindersInspectorAutosaveAndRelaunch() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--reminder-fixture"]; app.launch()
         let title = app.staticTexts["title-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10)); title.click()
+        XCTAssertTrue(title.waitForExistence(timeout: 10)); title.click(); openDetails(app)
         let reminders = inspectorProperty(app, "taskReminders")
         for _ in 0..<6 where !reminders.isHittable { app.scrollViews.element(boundBy: max(0, app.scrollViews.count - 1)).swipeUp() }
         XCTAssertTrue(reminders.isHittable); reminders.click()
@@ -573,7 +575,7 @@ final class TaskfoldMacUITests: XCTestCase {
         // Selecting another scope flushes the inspector's autosave before relaunch.
         app.outlines["Sidebar"].staticTexts["Today"].firstMatch.click()
         app.terminate(); app.launchArguments = ["--uitesting", "--section=inbox"]; app.launch()
-        XCTAssertTrue(title.waitForExistence(timeout: 10)); title.click()
+        XCTAssertTrue(title.waitForExistence(timeout: 10)); title.click(); openDetails(app)
         for _ in 0..<6 where !reminders.isHittable { app.scrollViews.element(boundBy: max(0, app.scrollViews.count - 1)).swipeUp() }
         reminders.click(); XCTAssertTrue(app.buttons["reminderEdit-1"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["reminderEdit-1"].label, "10 min before")
@@ -649,7 +651,9 @@ final class TaskfoldMacUITests: XCTestCase {
         for _ in 0..<30 where !last.isHittable { column.swipeUp(velocity: .slow) }
         XCTAssertTrue(last.isHittable); XCTAssertGreaterThanOrEqual(last.frame.minY, column.frame.minY); XCTAssertLessThanOrEqual(last.frame.maxY, column.frame.maxY)
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Saved filter lower card on Mac"; shot.lifetime = .keepAlways; add(shot)
-        last.click(); XCTAssertEqual(app.textFields["taskTitle"].value as? String, "Workshop task 44")
+        last.click()  // a click selects the card; the toolbar's Details button opens its popover
+        let details = app.descendants(matching: .any)["detailsButton"].firstMatch; XCTAssertTrue(details.waitForExistence(timeout: 5)); details.click()
+        XCTAssertTrue(app.textFields["taskTitle"].waitForExistence(timeout: 5), "Details opens the selected card's popover"); XCTAssertEqual(app.textFields["taskTitle"].value as? String, "Workshop task 44")
         app.buttons["Complete Workshop task 44"].click(); XCTAssertTrue(waitForDisappearance(app.buttons["Complete Workshop task 44"], timeout: 5), "The checked row lingers about half a second, then leaves")
         app.terminate(); app.launchArguments = ["--uitesting"]; app.launch(); XCTAssertTrue(view.waitForExistence(timeout: 5)); view.click()
         XCTAssertTrue(column.waitForExistence(timeout: 5)); for _ in 0..<30 where !app.buttons["savedFilterOpen-parity-43"].isHittable { column.swipeUp(velocity: .slow) }
@@ -814,12 +818,14 @@ final class TaskfoldMacUITests: XCTestCase {
     @MainActor func testProjectCollapseBoardCreationAndMove() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--parity-fixture"]; app.launch()
         let collapse = app.buttons["section-collapse-group:parity-project:planning"]
-        XCTAssertTrue(collapse.waitForExistence(timeout: 10)); collapse.click()
-        XCTAssertFalse(app.staticTexts["title-parity-0"].exists)
+        // The button's accessibility frame spans the whole header; the hit area is the title and chevron at its leading edge.
+        func toggleSection() { collapse.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).click() }
+        XCTAssertTrue(collapse.waitForExistence(timeout: 10)); toggleSection()
+        XCTAssertTrue(waitForDisappearance(app.staticTexts["title-parity-0"], timeout: 5), "Collapsing the section hides its rows")
         app.terminate(); app.launchArguments = ["--uitesting"]; app.launch()
         app.textNamed("Release workshop").firstMatch.click()
         XCTAssertTrue(collapse.waitForExistence(timeout: 5)); XCTAssertEqual(collapse.value as? String, "Collapsed")
-        collapse.click()
+        toggleSection()
         app.menuButtons["viewOptionsMenu"].click(); app.menuItems["Layout"].hover(); app.menuItems["Board"].click()
         XCTAssertTrue(app.scrollViews["projectBoard"].waitForExistence(timeout: 5))
         let add = app.buttons["board-add-ready"]
@@ -1033,9 +1039,10 @@ final class TaskfoldMacUITests: XCTestCase {
         app.typeKey("2", modifierFlags: .command)
         let first = app.staticTexts["title-drag-fixture-1"], last = app.staticTexts["title-drag-fixture-2"]
         XCTAssertTrue(last.waitForExistence(timeout: 5))
-        last.click(forDuration: 0.4, thenDragTo: first)
-        sleep(1)
-        XCTAssertLessThan(last.frame.minY, first.frame.minY)
+        // Drop on the upper edge of the target's title: a compact row splits "before" / "after" at its middle, so dropping on the centre lands below it.
+        last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .click(forDuration: 0.4, thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(app.waitUntil { last.frame.minY < first.frame.minY }, "Dropping above the first task reorders it (\(last.frame.minY) vs \(first.frame.minY))")
         let snapshot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         snapshot.name = "Inbox after drop"; snapshot.lifetime = .keepAlways; add(snapshot)
         app.terminate(); app.launchArguments = ["--uitesting"]; app.launch()
@@ -1240,9 +1247,10 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(waitForDisappearance(app.buttons["decline-due_date"], timeout: 3))
         XCTAssertTrue(app.buttons["decline-priority"].waitForExistence(timeout: 3), "Declining one group leaves the others")
         app.typeKey(.return, modifierFlags: [])
-        let created = app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@", "Call Sam tomorrow")).firstMatch
+        // List rows expose their title and summary as the label ("Call Sam tomorrow, priority 1, ..."), not the value.
+        let created = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@", "Call Sam tomorrow", "Call Sam tomorrow")).firstMatch
         XCTAssertTrue(created.waitForExistence(timeout: 5), "The declined words stay in the title")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "p1")).firstMatch.exists, "The accepted priority left the title")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "tomorrow p1", "tomorrow p1")).firstMatch.exists, "The accepted priority left the title")
     }
 
     /// Clicking a link opens it (recorded in fixture mode) and leaves the row selection untouched.
@@ -1957,7 +1965,7 @@ extension TaskfoldMacUITests {
             XCTAssertTrue(app.buttons["decline-" + field].waitForExistence(timeout: 5), "Missing capture chip: \(field)")
         }
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "decline-reminder_specs:")).count, 2)
-        let summary = renderedText(app.staticTexts["quickRepeatSummary"])
+        let summary = renderedText(app.descendants(matching: .any)["quickRepeatSummary"].firstMatch)
         for phrase in ["Every day", "2028-01-05", "3 left"] { XCTAssertTrue(summary.contains(phrase), summary) }
         retainWindow(app, name: "Native Mac rich planning capture preview")
         app.buttons["quickAddSubmit"].click()
@@ -2010,7 +2018,7 @@ extension TaskfoldMacUITests {
         openChip(app, "taskDate")
         let rule = app.buttons["taskRepeat"]
         XCTAssertTrue(rule.waitForExistence(timeout: 5)); rule.click()
-        let ruleText = [rule.label, rule.value as? String ?? "", renderedText(app.staticTexts["repeatRuleSummary"])].joined(separator: " ")
+        let ruleText = [rule.label, rule.value as? String ?? "", renderedText(app.descendants(matching: .any)["repeatRuleSummary"].firstMatch)].joined(separator: " ")
         for phrase in ["Every day", "2028-01-05", "\(remaining) left"] { XCTAssertTrue(ruleText.contains(phrase), ruleText) }
         retainWindow(app, name: "Phone completion returned to Mac — \(remaining) left")
         app.typeKey(.escape, modifierFlags: [])
@@ -2138,15 +2146,14 @@ extension TaskfoldMacUITests {
 extension TaskfoldMacUITests {
     @MainActor func testMonthGridKeyboardMovesDatesAcrossBoundary() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--uitesting", "--planner-fixture", "-localMode", "YES"]
+        // The window is sized at launch (--window-width): corner-drag resizing no longer works on macOS 27.
+        app.launchArguments = ["--uitesting", "--planner-fixture", "-localMode", "YES", "--window-width=1400"]
         app.launch(); defer { app.terminate() }
         XCTAssertTrue(calendarModeControl(app, "Month").waitForExistence(timeout: 10)); calendarModeControl(app, "Month").click()
-        let window = app.windows.firstMatch
-        if window.frame.width < 1380 {
-            let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -3, dy: -3))
-            corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: 1380 - window.frame.width, dy: 0)))
-        }
-        XCTAssertTrue(app.descendants(matching: .any)["calendarDayPanel"].firstMatch.exists)
+        // The day panel is off until the toolbar's toggle (or ⌥⌘I) shows it, and it needs a wide window.
+        let panel = app.descendants(matching: .any)["calendarDayPanel"].firstMatch
+        if !panel.waitForExistence(timeout: 2) { app.descendants(matching: .any)["toggleDayPanel"].firstMatch.click() }
+        XCTAssertTrue(panel.waitForExistence(timeout: 5), "The day panel shows in a wide window")
         let calendar = Calendar.current
         let start = try XCTUnwrap(calendar.dateInterval(of: .month, for: Date())?.start)
         let next = try XCTUnwrap(calendar.date(byAdding: .month, value: 1, to: start))
@@ -2882,6 +2889,23 @@ extension TaskfoldMacUITests {
         Set(liveConflictTask(cache, f)?["labels"] as? [String] ?? []) == Set(ids)
     }
 
+    /// A click only selects a task; Return opens its details popover (a 440 pt NSPopover that hosts the same form the inspector pane did).
+    @MainActor private func openDetails(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let title = app.descendants(matching: .any)["taskTitle"].firstMatch
+        if title.exists { return }
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Return opens the selected task's details popover", file: file, line: line)
+    }
+    /// With several tasks selected, the toolbar's Details button opens the batch editor; its Deadline row opens the deadline sheet.
+    @MainActor private func openBatchDeadlines(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let details = app.descendants(matching: .any)["detailsButton"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 5), "The Details button is in the toolbar", file: file, line: line); details.click()
+        XCTAssertTrue(app.descendants(matching: .any)["batchEditor"].firstMatch.waitForExistence(timeout: 5), "Details opens the batch editor for the selection", file: file, line: line)
+        let row = app.buttons["batchDeadline"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "The batch editor has a Deadline row", file: file, line: line); row.click()
+    }
+    /// Closes the details popover (Esc), leaving the task selected.
+    @MainActor private func closeDetails(_ app: XCUIApplication) { app.typeKey(.escape, modifierFlags: []) }
     /// Opens a property chip's popover from the task detail's chip row.
     @MainActor private func openChip(_ app: XCUIApplication, _ id: String) {
         let chip = inspectorProperty(app, id)
