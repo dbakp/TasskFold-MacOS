@@ -512,9 +512,10 @@ struct TaskListView: View {
         .background(SelectionChangeWatcher { rowSwipe.cancel() })
         .onChange(of: workspace.drag.active) { _, _ in rowSwipe.cancel() }
         .sheet(isPresented: $multiLinePresented) { MultiLineCaptureView(text: workspace.quickAdd, project: captureDraft.string("project_id"), section: captureDraft.string("section_id"), defaults: captureDraft.fields, onSaved: { workspace.quickAdd = "" }) }
-        .sheet(isPresented: $quickAddVisible) {
+        .quickAddPresentation(isPresented: $quickAddVisible) {
             TaskCapturePanel(text: $workspace.quickAdd, declined: $declinedGroups, choices: $referenceChoices, prompt: quickAddPrompt,
-                context: workspace.quickEntryContext(project: captureDraft.string("project_id")), task: captureDraft, submit: submitQuickAdd)
+                context: workspace.quickEntryContext(project: captureDraft.string("project_id")), task: captureDraft, submit: submitQuickAdd,
+                onClose: { quickAddVisible = false })
         }
         .sheet(item: $projectEditor) { NamedEditor(table: "projects", record: $0) }
         .sheet(item: $workflowCapture) { WorkflowCaptureSheet(request: $0) }
@@ -527,7 +528,13 @@ struct TaskListView: View {
             if workspace.section.key == preferenceKey, workspace.consumeQuickAddRequest(destination: preferenceKey) { revealQuickAdd() }
         }
         .onDisappear { quickAddVisible = false; rowSwipe.cancel(); rowSwipe.isAvailable = { false } }
-        .onChange(of: quickAddVisible) { _, shown in if !shown { captureDateOverride = nil; captureProjectOverride = nil } }
+        .onChange(of: quickAddVisible) { _, shown in
+            if !shown {
+                captureDateOverride = nil; captureProjectOverride = nil
+                // A sheet handed focus back to the list on its own; the overlay has to.
+                if workspace.section.scope == scope { taskListFocused = true; appkitFocusRequest += 1 }
+            }
+        }
         .onChange(of: displayedTaskIDs) { _, ids in
             // Assign only when something actually left the list; re-setting selection during a table update is reentrant.
             guard workspace.section.scope == scope else { return }
@@ -596,14 +603,7 @@ struct TaskListView: View {
         if scope == .today { return Date().formatted(.dateTime.weekday(.wide).day().month(.wide)) + " · " + count }
         return count
     }
-    private var quickAddPrompt: String {
-        switch scope {
-        case .today: return "Add a task for today — try “Call Sam at 4pm p1 #calls”"
-        case .upcoming: return "Add a task — try “Send report friday”"
-        case .inbox: return "Add to Inbox"
-        default: return "Add a task to \(title)"
-        }
-    }
+    private var quickAddPrompt: String { TaskCapturePanel.teachingPrompt }
     /// The "New task" row at the end of a list or section: Quick Add, filled in for that section or day.
     private func beginInlineAdd(day: String? = nil, groupKey: String? = nil) {
         captureSection = ""; captureProjectOverride = nil; captureDateOverride = nil
@@ -1190,13 +1190,22 @@ struct QuickReferenceCompletionModifier: ViewModifier {
     var onChoose: () -> Void = {}
     var submit: () -> Void = {}
     var submitsFromKeyboard = false
+    /// Where the caret is, when the field's owner reads it from the AppKit field editor instead of a SwiftUI `TextSelection`
+    /// (Quick Add: a SwiftUI selection binding re-applied a stale caret while typing fast and transposed letters).
+    var fieldSelection: (() -> NSRange?)? = nil
+    var placeCaret: ((Int) -> Void)? = nil
     @State private var optionListHeight: CGFloat = 44
     @State private var highlighted = 0
     @State private var dismissedText: String?
     private var completion: QuickEntryCompletion {
         var c = context; c.referenceChoices = choices
         var caret: Int?
-        if let selection {
+        if let fieldSelection {
+            if let range = fieldSelection() {
+                guard range.length == 0, range.location <= text.utf16.count else { return QuickEntryCompletion("") }
+                caret = range.location
+            }
+        } else if let selection {
             guard selection.isInsertion, case .selection(let range) = selection.indices,
                   range.lowerBound <= text.endIndex, let index = range.lowerBound.samePosition(in: text.utf16) else { return QuickEntryCompletion("") }
             caret = text.utf16.distance(from: text.utf16.startIndex, to: index)
@@ -1254,7 +1263,8 @@ struct QuickReferenceCompletionModifier: ViewModifier {
                     choose(previous.options[highlighted], using: previous, input: old)
                 } else if submitsFromKeyboard {
                     text = old
-                    if let point = Range(NSRange(location: caret, length: 0), in: text)?.lowerBound { selection = TextSelection(insertionPoint: point) }
+                    if let placeCaret { placeCaret(caret) }
+                    else if let point = Range(NSRange(location: caret, length: 0), in: text)?.lowerBound { selection = TextSelection(insertionPoint: point) }
                     submit()
                 }
             }
@@ -1294,8 +1304,9 @@ struct QuickReferenceCompletionModifier: ViewModifier {
         // Native text storage updates after the binding. Apply the caret on the
         // next main-loop turn so that update cannot restore the old insertion point.
         DispatchQueue.main.async {
-            guard text == result.text,
-                  let caret = Range(NSRange(location: result.caretUTF16, length: 0), in: text)?.lowerBound else { return }
+            guard text == result.text else { return }
+            if let placeCaret { placeCaret(result.caretUTF16); return }
+            guard let caret = Range(NSRange(location: result.caretUTF16, length: 0), in: text)?.lowerBound else { return }
             selection = TextSelection(insertionPoint: caret)
         }
         onChoose()
@@ -1306,8 +1317,8 @@ struct QuickReferenceCompletionModifier: ViewModifier {
 }
 
 extension View {
-    func referenceCompletions(text: Binding<String>, selection: Binding<TextSelection?>, choices: Binding<[String: String]>, declined: Binding<Set<String>>, context: QuickEntryContext, focused: Bool, task: Record = Record(), excluded: Set<String> = [], onChoose: @escaping () -> Void = {}, submit: @escaping () -> Void = {}, submitsFromKeyboard: Bool = false) -> some View {
-        modifier(QuickReferenceCompletionModifier(text: text, selection: selection, choices: choices, declined: declined, context: context, focused: focused, task: task, excluded: excluded, onChoose: onChoose, submit: submit, submitsFromKeyboard: submitsFromKeyboard))
+    func referenceCompletions(text: Binding<String>, selection: Binding<TextSelection?>, choices: Binding<[String: String]>, declined: Binding<Set<String>>, context: QuickEntryContext, focused: Bool, task: Record = Record(), excluded: Set<String> = [], onChoose: @escaping () -> Void = {}, submit: @escaping () -> Void = {}, submitsFromKeyboard: Bool = false, fieldSelection: (() -> NSRange?)? = nil, placeCaret: ((Int) -> Void)? = nil) -> some View {
+        modifier(QuickReferenceCompletionModifier(text: text, selection: selection, choices: choices, declined: declined, context: context, focused: focused, task: task, excluded: excluded, onChoose: onChoose, submit: submit, submitsFromKeyboard: submitsFromKeyboard, fieldSelection: fieldSelection, placeCaret: placeCaret))
     }
 }
 

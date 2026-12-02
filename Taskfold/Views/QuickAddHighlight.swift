@@ -79,7 +79,7 @@ struct QuickAddHighlightOverlay: NSViewRepresentable {
         let length = attributed.length
         for span in spans where NSMaxRange(span.range) <= length {
             let color = NSColor(span.color)
-            attributed.addAttributes([.foregroundColor: color, .backgroundColor: color.withAlphaComponent(0.15)], range: span.range)
+            attributed.addAttributes([.foregroundColor: color, .underlineStyle: NSUnderlineStyle.thick.rawValue, .underlineColor: color.withAlphaComponent(0.7)], range: span.range)
         }
         view.textStorage?.setAttributedString(attributed)
         view.needsDisplay = true
@@ -94,5 +94,43 @@ struct QuickAddHighlightOverlay: NSViewRepresentable {
                 NSBezierPath(roundedRect: rect, xRadius: DS.Radius.xs, yRadius: DS.Radius.xs).fill()
             }
         }
+    }
+}
+
+
+/// Shows the Quick Add composer over the content column: a light scrim, and the panel 96 pt below the toolbar, centred on
+/// the column rather than the window (design review mac-daily, rank 2). Esc or a click outside closes it.
+private struct QuickAddPresentation<Panel: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    @ViewBuilder var panel: () -> Panel
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if isPresented {
+                ZStack(alignment: .top) {
+                    // Ink at 10% in light, black at 30% in dark: the list stays readable behind the panel.
+                    Color.black.opacity(scheme == .dark ? 0.30 : 0.10)
+                        .contentShape(.rect).onTapGesture { isPresented = false }
+                        .accessibilityHidden(true)
+                    panel()
+                        .background(DS.Palette.surfaceRaised, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(scheme == .dark ? 0.6 : 0.2), radius: 25, y: 18)
+                        .padding(.top, 96)
+                        .accessibilityAddTraits(.isModal)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isPresented)
+    }
+}
+
+extension View {
+    func quickAddPresentation<Panel: View>(isPresented: Binding<Bool>, @ViewBuilder panel: @escaping () -> Panel) -> some View {
+        modifier(QuickAddPresentation(isPresented: isPresented, panel: panel))
     }
 }
