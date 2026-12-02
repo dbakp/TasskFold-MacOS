@@ -91,6 +91,11 @@ final class AppKitHostCell: NSTableCellView {
         addSubview(view)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    /// The hosting view always fills the cell. Its autoresizing mask only scales the size it had, so a view that was ever
+    /// 0 pt tall (measuring a line can leave it so) stayed 0 pt and drew the line off-centre, cut by the row.
+    private func fillCell() { if controller.view.frame != bounds { controller.view.frame = bounds } }
+    override func layout() { super.layout(); fillCell() }
+    override func resizeSubviews(withOldSize oldSize: NSSize) { super.resizeSubviews(withOldSize: oldSize); fillCell() }
 }
 
 final class AppKitBlankCell: NSView {
