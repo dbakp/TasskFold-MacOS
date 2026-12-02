@@ -1,10 +1,12 @@
 #!/bin/zsh
 # Usage: Scripts/capture_onscreen.sh <isolated Taskfold.app> <output.png> [launch arguments...]
 #
-# Like capture.sh, but the PNG is the real screen pixels of the probe's own window area, taken with `screencapture -R`.
+# Like capture.sh, but the PNG is the real on-screen pixels of the probe's own main window, taken by window ID
+# (`screencapture -l`). It never captures a screen area, so no other app's window can end up in the image.
 # Use it for popovers and anything with a vibrancy material: the in-app per-window composite (capture.sh with
 # --capture-details) leaves the material without its backdrop, so a light popover comes out as a grey panel.
-# - The area is the union of the probe process's own windows (window_frame.swift, by PID); no other app's window is addressed. Keep the probe frontmost and the area unobstructed while it runs.
+# - Windows are found by the probe's PID (window_frame.swift). Any extra probe window (a detached popover, a sheet
+#   window) is saved next to the main one as <output>-2.png, <output>-3.png and so on.
 # - Needs Screen Recording permission for the terminal. The probe is a new `open -n` instance and is stopped by its PID.
 #
 # Example: Scripts/capture_onscreen.sh .../Debug/Taskfold.app d3-light.png --preview --capture-details=popover \
@@ -33,8 +35,10 @@ done
 # The probe settles (3 s + 1.2 s + the popover wait), then holds for 12 s; wait for its windows, then let it finish drawing.
 swiftc -O -o "${TMPDIR:-/tmp}/window_frame-$$" "${0:A:h}/window_frame.swift" 2>/dev/null
 sleep 8
-RECT=$("${TMPDIR:-/tmp}/window_frame-$$" "$PID") || { kill -TERM "$PID" 2>/dev/null || true; echo "The probe has no window." >&2; exit 77; }
-screencapture -x -R "$RECT" "$OUT"
+IDS=(${(f)"$("${TMPDIR:-/tmp}/window_frame-$$" "$PID")"}) || true
+(( ${#IDS} )) || { kill -TERM "$PID" 2>/dev/null || true; echo "The probe has no window." >&2; exit 77; }
+screencapture -x -o -l "${IDS[1]}" "$OUT"
+for (( i = 2; i <= ${#IDS}; i++ )); do screencapture -x -o -l "${IDS[$i]}" "${OUT%.png}-$i.png"; done
 rm -f "${TMPDIR:-/tmp}/window_frame-$$"
 kill -TERM "$PID" 2>/dev/null || true
 echo "captured $OUT"
