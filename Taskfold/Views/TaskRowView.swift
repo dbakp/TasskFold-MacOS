@@ -37,6 +37,19 @@ extension EnvironmentValues {
     }
 }
 
+private struct NarrowTaskRowKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set by narrow panes (the Calendar day panel): the row drops its labels and puts its metadata on its own
+    /// line under the title, so a 300 pt row never truncates a label to a stray "…" or wraps the title beside the meta.
+    var narrowTaskRow: Bool {
+        get { self[NarrowTaskRowKey.self] }
+        set { self[NarrowTaskRowKey.self] = newValue }
+    }
+}
+
 private struct BoardCardKey: EnvironmentKey {
     static let defaultValue: BoardCardStyle? = nil
 }
@@ -84,6 +97,7 @@ struct TaskRowView: View, Equatable {
     /// Today's ring: hovering a row lifts its segment (day-ring frame A).
     @Environment(\.foldFlight) private var ringFlight
     @Environment(\.boardCard) private var card
+    @Environment(\.narrowTaskRow) private var narrow
     @State private var choosingDate = false
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.taskListFocused) private var listFocused
@@ -172,7 +186,7 @@ struct TaskRowView: View, Equatable {
                              strikethrough: checked, lineLimit: 3,
                              accessibilityIdentifier: "title-\(task.id)", accessibilityLabel: accessibilitySummary(planning), preparedLinks: titleLinks, autoFetchTitles: store.mayAutoFetchLinkTitles(task))
                 }
-                if listRow {
+                if listRow && !narrow {
                     // Labels read as quiet "#deep work" after the title.
                     let labels = labelNames
                     if !labels.isEmpty {
@@ -210,7 +224,7 @@ struct TaskRowView: View, Equatable {
                 } else if !inInspector, workspace.section == .assigned || workspace.hierarchyPresentation, let parent = workspace.parentTitle(task.id) {
                     Text(parent).font(DS.Font.taskMeta).foregroundStyle(isSelected ? selectedForeground.opacity(0.9) : DS.Palette.textSecondary).lineLimit(1)
                 }
-                if !listRow, hasMetadata(planning) {
+                if !listRow || narrow, hasMetadata(planning) {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: DS.Space.s) { metadata(wrapping: false, planning: planning) }
                             .labelStyle(.titleAndIcon).lineLimit(1).fixedSize(horizontal: true, vertical: false)

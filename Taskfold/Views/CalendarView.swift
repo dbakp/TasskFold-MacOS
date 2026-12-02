@@ -75,11 +75,17 @@ struct CalendarView: View {
         switch mode {
         case .year: return start.formatted(.dateTime.year())
         case .month: return start.formatted(.dateTime.month(.wide).year())
-        // The exact period (mac-r2 CAL-7): "Thursday 19 November 2026", or "16–22 November 2026" for 3, 5 and 7 days.
-        case .day: return start.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
+        // One line in the toolbar, in the app's day-month style (the locale decides the order): "Wednesday 2 December",
+        // or "30 Nov – 6 Dec" for 3, 5 and 7 days. The year joins only when the period is not in the current year.
+        case .day:
+            let day = start.formatted(.dateTime.weekday(.wide).day().month(.wide))
+            return calendar.isDate(start, equalTo: today, toGranularity: .year) ? day : day + " " + start.formatted(.dateTime.year())
         default:
             let end = calendar.date(byAdding: .day, value: (mode.days ?? 7) - 1, to: start)!
-            return (start..<end).formatted(.interval.day().month(.wide).year())
+            let style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+            let range = start.formatted(style) + " – " + end.formatted(style)
+            return calendar.isDate(start, equalTo: today, toGranularity: .year) && calendar.isDate(end, equalTo: today, toGranularity: .year)
+                ? range : range + " " + end.formatted(.dateTime.year())
         }
     }
 
@@ -128,7 +134,8 @@ struct CalendarView: View {
         .onChange(of: store.archivedProjectIDs) { _, _ in rebuildIndex() }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name.NSSystemTimeZoneDidChange)) { _ in rebuildIndex() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in rebuildIndex() }
-        .onChange(of: periodTitle) { _, value in if workspace.section == .calendar { workspace.navigationSubtitle = value } }
+        .navigationTitle(periodTitle)
+        .navigationSubtitle("")
         .toolbar {
             if workspace.section == .calendar {
                 ToolbarItemGroup(placement: .navigation) {
@@ -141,8 +148,9 @@ struct CalendarView: View {
                 if !textSize.isAccessibilitySize {
                     ToolbarItem(placement: .principal) {
                         // Segments when they fit; a "Week ▾" pull-down in a narrow window instead of a "»" overflow (mac-r2 CAL-5).
-                        let picker = Picker("Calendar view", selection: Binding(get: { workspace.calendarMode }, set: { workspace.calendarMode = $0 })) {
-                            ForEach(CalendarMode.allCases) { Text($0.title).tag($0) }
+                        // Day · Week · Month · Year. 3 and 5 Days live in the View menu; while one is showing, Week stays lit.
+                        let picker = Picker("Calendar view", selection: Binding(get: { Self.switcherMode(for: workspace.calendarMode) }, set: { workspace.calendarMode = $0 })) {
+                            ForEach(CalendarMode.switcherModes) { Text($0.title).tag($0) }
                         }.labelsHidden().fixedSize().accessibilityIdentifier("calendarModePicker")
                         if windowWidth > 0 && windowWidth < Self.segmentedSwitcherMinimumWindowWidth { picker.pickerStyle(.menu) }
                         else { picker.pickerStyle(.segmented) }
@@ -170,7 +178,6 @@ struct CalendarView: View {
         .focused($calendarFocused)
         .onAppear {
             page = page(containing: selected, mode: mode)
-            if workspace.section == .calendar { workspace.navigationSubtitle = periodTitle }
             // Move focus into the destination, just like task lists do. Leaving
             // it in the sidebar keeps Calendar's active accent selection lit.
             calendarFocused = true
@@ -252,7 +259,7 @@ struct CalendarView: View {
         })
     }
 
-    /// The period title lives in the toolbar subtitle; the header holds only the centred mode switcher.
+    /// The period title is the toolbar title; the header holds only the centred mode switcher.
     private var header: some View {
         HStack {
             Spacer(minLength: 0)
@@ -277,12 +284,16 @@ struct CalendarView: View {
         .accessibilityLabel("Calendar view, " + mode.title)
         .accessibilityIdentifier("calendarModeMenu")
     }
+    /// The segment that stands for a mode: 3 and 5 Days belong to Week.
+    static func switcherMode(for mode: CalendarMode) -> CalendarMode { mode == .threeDay || mode == .fiveDay ? .week : mode }
     private func shift(_ delta: Int) { withAnimation(layout) { page += delta } }
     /// Below this window width the segmented switcher overflows the toolbar into "»" (seen at 900 pt; fits at 1040 pt).
     static let segmentedSwitcherMinimumWindowWidth: CGFloat = 980
-    /// Day columns narrower than this split and hyphenate words; the period scrolls sideways instead (mac-r2 CAL-5).
-    /// The finding asks for at least 120 pt; at 120 a card leaves only about 60 pt for the title, so this uses 144.
-    static let minimumDayColumnWidth: CGFloat = 144
+    /// Columns share the width equally down to this; Week always shows seven days (design review rank 4). Only a
+    /// window too narrow even for this scrolls the period sideways, with a visible edge fade and a "›" hint.
+    static let minimumDayColumnWidth: CGFloat = 96
+    /// Cards in columns narrower than this drop to the compact form: bar, checkbox, a two-line title, time on its own line.
+    static let compactCardWidth: CGFloat = 140
     private func goToToday() {
         let showing = calendar.isDate(selected, inSameDayAs: today) && page == page(containing: today, mode: mode)
         jump(to: today)
@@ -301,36 +312,42 @@ struct CalendarView: View {
         GeometryReader { proxy in
             let share = max(0, (proxy.size.width - CGFloat(days.count - 1)) / CGFloat(days.count))
             let width = max(share, Self.minimumDayColumnWidth)
+            let compact = width < Self.compactCardWidth
             let columns = HStack(alignment: .top, spacing: 0) {
                 ForEach(days, id: \.self) { day in
-                    dayColumn(day).frame(width: width)
+                    dayColumn(day, compact: compact).frame(width: width)
                     if day != days.last { Divider() }
                 }
             }
             if share < Self.minimumDayColumnWidth {
                 ScrollView(.horizontal) { columns.frame(height: proxy.size.height) }
                     .scrollIndicators(.visible)
+                    .overlay(alignment: .trailing) {
+                        LinearGradient(colors: [Color(nsColor: .windowBackgroundColor).opacity(0), Color(nsColor: .windowBackgroundColor)], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 36).overlay(alignment: .trailing) { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.trailing, 6) }
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
                     .accessibilityIdentifier("calendarDayColumnsScroll")
             } else { columns }
         }
     }
-    private func dayColumn(_ day: Date) -> some View {
+    private func dayColumn(_ day: Date, compact: Bool) -> some View {
         let isSelected = calendar.isDate(day, inSameDayAs: selected)
         let isToday = calendar.isDate(day, inSameDayAs: today)
         let items = tasks(on: day)
         return VStack(alignment: .leading, spacing: 8) {
             Button { select(day) } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(day.formatted(.dateTime.weekday(.abbreviated)).uppercased()).font(.caption.weight(.semibold)).tracking(0.6).lineLimit(1).fixedSize().foregroundStyle(isToday ? Color.taskfold : .secondary)
+                HStack(alignment: .firstTextBaseline, spacing: compact ? 4 : 6) {
+                    Text(day.formatted(.dateTime.weekday(.abbreviated)).uppercased()).font(.caption.weight(.semibold)).tracking(compact ? 0.3 : 0.6).lineLimit(1).fixedSize().foregroundStyle(isToday ? Color.taskfold : .secondary)
                     Text(day.formatted(.dateTime.day())).font(.system(.title2, design: .rounded).weight(.semibold)).monospacedDigit()
                         .foregroundStyle(isSelected ? (isToday ? Color.onAccent : DS.Palette.surface) : isToday ? Color.brandCrimson : .primary)
                         .frame(width: 30, height: 30)
                         .background { if isSelected { Circle().fill(isToday ? Color.brandCrimson : DS.Palette.textPrimary).matchedGeometryEffect(id: "selectedDay", in: dayNamespace) } }
-                    Spacer()
+                    Spacer(minLength: 0)
                     let count = open(on: day)
-                    if count > 0 { Text("\(count)").font(.caption).monospacedDigit().foregroundStyle(.tertiary) }
+                    if count > 0 && !compact { Text("\(count)").font(.caption).monospacedDigit().foregroundStyle(.tertiary) }
                 }
-                .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 2)
+                .padding(.horizontal, compact ? 6 : 10).padding(.top, 10).padding(.bottom, 2)
                 .background(alignment: .bottom) { if isToday && todayFlash { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.taskfold.opacity(0.14)).padding(.horizontal, 4) } }
                 .contentShape(.rect)
             }
@@ -339,12 +356,12 @@ struct CalendarView: View {
             .accessibilityValue(open(on: day) == 0 ? "No tasks" : "\(open(on: day)) tasks")
             ScrollView {
                 LazyVStack(spacing: 6) {
-                    ForEach(items) { task in calendarCard(task, day: day) }
+                    ForEach(items) { task in calendarCard(task, day: day, compact: compact) }
                     if items.isEmpty {
                         Text("Nothing planned").font(.caption).foregroundStyle(.tertiary).frame(maxWidth: .infinity).padding(.top, 20)
                     }
                 }
-                .padding(.horizontal, 8).padding(.bottom, 12)
+                .padding(.horizontal, compact ? 4 : 8).padding(.bottom, 12)
                 .animation(layout, value: items.map(\.id))
             }
         }
@@ -353,14 +370,14 @@ struct CalendarView: View {
         .modifier(CalendarDayDrop(day: day))
         .accessibilityIdentifier("calendar-day-\(Dates.day(day))")
     }
-    private func calendarCard(_ task: Record, day: Date) -> some View {
+    private func calendarCard(_ task: Record, day: Date, compact: Bool) -> some View {
         let selectedTask = workspace.selection.contains(task.id)
         let projectName = store.record("projects", id: task.string("project_id"))?.name ?? ""
         let plannedTime = task.string("due_time").isEmpty ? "" : TaskRowView.timeText(TaskPlanner.clockValue(task))
         let accessibilityValue = [task.completed ? "Completed" : "Open", store.productiveReading.parents[task.id] ?? "", plannedTime, projectName]
             .filter { !$0.isEmpty }.joined(separator: ", ")
         // No border: a 3 pt bar in the project's colour leads the card.
-        return styledCard(task, selected: selectedTask)
+        return styledCard(task, selected: selectedTask, compact: compact)
         .contentShape(.rect)
         .focusable()
         .focusEffectDisabled()
@@ -397,29 +414,29 @@ struct CalendarView: View {
         .accessibilityAction(named: Text("Open in Inspector")) { workspace.open(task.id) }
         .accessibilityAction(named: Text(task.completed ? "Reopen" : "Complete")) { workspace.complete(task) }
     }
-    private func styledCard(_ task: Record, selected: Bool) -> some View {
+    private func styledCard(_ task: Record, selected: Bool, compact: Bool) -> some View {
         let hue: ProjectHue = DS.Palette.project(store.record("projects", id: task.string("project_id")))
         let vertical: CGFloat = density == "compact" ? 5 : 8
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        return calendarCardContent(task)
-            .padding(.leading, 11).padding(.trailing, 8).padding(.vertical, vertical)
+        return calendarCardContent(task, compact: compact)
+            .padding(.leading, compact ? 9 : 11).padding(.trailing, compact ? 5 : 8).padding(.vertical, compact ? min(vertical, 6) : vertical)
             .background(Color(nsColor: .controlBackgroundColor).opacity(0.7), in: shape)
             .overlay(alignment: .leading) { Capsule().fill(hue.color).frame(width: 3).padding(.vertical, 4).padding(.leading, 3) }
             .overlay(shape.strokeBorder(DS.Palette.textSecondary, lineWidth: selected ? 1.5 : 0))
     }
-    private func calendarCardContent(_ task: Record) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Button { workspace.complete(task) } label: { CheckMark(checked: task.completed || workspace.completing.contains(task.id), color: Color.priority(task.priority), emphasized: task.priority < 4, size: 16, priority: task.priority) }
+    private func calendarCardContent(_ task: Record, compact: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: compact ? 5 : 8) {
+            Button { workspace.complete(task) } label: { CheckMark(checked: task.completed || workspace.completing.contains(task.id), color: Color.priority(task.priority), emphasized: task.priority < 4, size: compact ? 14 : 16, priority: task.priority) }
                 .buttonStyle(GlyphStyle()).pointerStyle(.link)
                 .accessibilityLabel(task.completed ? "Reopen \(task.title)" : "Complete \(task.title)")
             VStack(alignment: .leading, spacing: 2) {
-                if let parent = store.productiveReading.parents[task.id] {
+                if !compact, let parent = store.productiveReading.parents[task.id] {
                     Text(parent).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
-                Text(task.title).font(.callout).lineLimit(3).truncationMode(.tail).foregroundStyle(task.completed ? .secondary : .primary).strikethrough(task.completed)
+                Text(task.title).font(compact ? .footnote : .callout).lineLimit(compact ? 2 : 3).truncationMode(.tail).foregroundStyle(task.completed ? .secondary : .primary).strikethrough(task.completed)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !task.string("due_time").isEmpty {
-                    Text(TaskRowView.timeText(TaskPlanner.clockValue(task))).font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                    Text(TaskRowView.timeText(TaskPlanner.clockValue(task))).font(compact ? .caption2.monospacedDigit() : .caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
                 }
             }
             Spacer(minLength: 0)
@@ -461,8 +478,19 @@ struct CalendarView: View {
                     ForEach(0..<7, id: \.self) { i in Text(symbols[(firstWeekday + i) % 7].uppercased()).font(.caption.weight(.semibold)).tracking(0.5).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 6) }
                 }
                 Divider()
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
-                    ForEach(cells, id: \.self) { day in
+                monthWeeks(cells, month: month, rowHeight: rowHeight, visible: visible)
+            }
+        }
+    }
+    private func monthWeeks(_ cells: [Date], month: Date, rowHeight: CGFloat, visible: Int) -> some View {
+        // Plain rows of seven equal cells, not a LazyVGrid. A lazy grid realises rows after the first layout pass, and
+        // during the page transition (.id + .panelReveal under a GeometryReader) the late rows were proposed almost no
+        // width, which collapsed rows 2 to 6 into a strip with overlapping numbers (seen in dark; timing-dependent).
+        VStack(spacing: 0) {
+            ForEach(0..<6, id: \.self) { week in
+                HStack(spacing: 0) {
+                    ForEach(0..<7, id: \.self) { column in
+                        let day = cells[week * 7 + column]
                         monthCell(day, inMonth: calendar.isDate(day, equalTo: month, toGranularity: .month), visible: visible)
                             .frame(maxWidth: .infinity)
                             .frame(height: rowHeight, alignment: .top)
@@ -573,7 +601,8 @@ struct CalendarView: View {
         return inMonth ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary)
     }
     private func projectColor(_ task: Record) -> Color {
-        store.record("projects", id: task.string("project_id")).map { Color.project($0.string("color")) } ?? .taskfold
+        // The project palette, like Week and every list: Inbox tasks (no project) read in ink, not the accent.
+        DS.Palette.project(store.record("projects", id: task.string("project_id"))).color
     }
 
     // MARK: Year
@@ -684,7 +713,7 @@ struct CalendarView: View {
                 Text(calendar.isDate(selected, inSameDayAs: today) ? "Today" : selected.formatted(.dateTime.weekday(.wide)))
                     .font(.headline).id(Dates.day(selected)).transition(.textSwap)
                 HStack(spacing: 4) {
-                    Text(selected.formatted(.dateTime.month(.wide).day().year()))
+                    Text(selected.formatted(.dateTime.day().month(.wide).year()))
                     Text("·")
                     Text(count == 0 ? "Nothing planned" : count == 1 ? "1 task" : "\(count) tasks").id(count).transition(.textSwap)
                 }.font(.subheadline).foregroundStyle(.secondary)
@@ -694,7 +723,7 @@ struct CalendarView: View {
             .animation(Transitions.Ease.smoothOut, value: selected)
             List(selection: $workspace.selection) {
                 ForEach(workspace.visibleTasks(items)) { task in
-                    TaskRowView(task: task, compactDate: true).listRowSeparator(.hidden)
+                    TaskRowView(task: task, compactDate: true).environment(\.narrowTaskRow, true).listRowSeparator(.hidden)
                         .modifier(DayDragRow(task: task, day: Dates.day(selected), orderProvider: { [(day: Dates.day(selected), ids: items.map(\.id))] }))
                         .tag(task.id)
                 }
@@ -741,4 +770,9 @@ struct CalendarDayDrop: ViewModifier {
                 return workspace.move(ids, to: DragSlot(day: Dates.day(day), before: nil))
             }
     }
+}
+
+extension CalendarMode {
+    /// The toolbar's segments. 3 and 5 Days are in the View menu.
+    static let switcherModes: [CalendarMode] = [.day, .week, .month, .year]
 }

@@ -32,21 +32,27 @@ struct TimeGridBlock: View {
     var detail: String? = nil
     var kind: TimeGridBlockKind
     var height: CGFloat
+    /// An open-ended task offers a "+30m" ghost button on hover that gives it a first estimate.
+    var addEstimate: (() -> Void)? = nil
+    @State private var hovering = false
+    private var titleFont: Font { .system(size: 13, weight: .semibold) }
+    /// Quiet: 11 pt regular beside the 13 pt semibold title, so the time never shouts louder than the task.
+    private var timeFont: Font { .system(size: 11).monospacedDigit() }
     var body: some View {
         let compact = height < TimeGrid.compactHeight
         Group {
             if compact {
                 HStack(spacing: 8) {
-                    Text(title).font(.footnote.weight(.semibold)).lineLimit(1).foregroundStyle(titleColor)
-                    Text([time, detail].compactMap { $0 }.joined(separator: " · ")).font(DS.Font.blockTime).lineLimit(1).foregroundStyle(metaColor)
+                    Text(title).font(titleFont).lineLimit(1).foregroundStyle(titleColor)
+                    Text([time, detail].compactMap { $0 }.joined(separator: " · ")).font(timeFont).lineLimit(1).foregroundStyle(metaColor)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.subheadline.weight(.semibold)).lineLimit(height > 60 ? 2 : 1).foregroundStyle(titleColor)
-                    Text([time, detail].compactMap { $0 }.joined(separator: " · ")).font(DS.Font.blockTime).lineLimit(1).foregroundStyle(metaColor)
+                    Text(title).font(titleFont).lineLimit(height > 60 ? 2 : 1).foregroundStyle(titleColor)
+                    Text([time, detail].compactMap { $0 }.joined(separator: " · ")).font(timeFont).lineLimit(1).foregroundStyle(metaColor)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -56,7 +62,23 @@ struct TimeGridBlock: View {
         .background(background, in: RoundedRectangle(cornerRadius: TimeGrid.cornerRadius, style: .continuous))
         .overlay(alignment: .leading) { if let bar { Rectangle().fill(bar).frame(width: 3) } }
         .overlay { border }
+        .overlay(alignment: .topTrailing) {
+            if let addEstimate, hovering {
+                Button(action: addEstimate) {
+                    Text("+30m").font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(metaColor)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .overlay(Capsule().strokeBorder(metaColor.opacity(0.7), lineWidth: 1))
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain).padding(.trailing, 6).padding(.top, compact ? 3 : 5)
+                .help("Give this task a 30 minute estimate")
+                .accessibilityLabel("Add a 30 minute estimate to " + title).accessibilityIdentifier("blockAddEstimate")
+                .transition(.opacity)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: TimeGrid.cornerRadius, style: .continuous))
+        .onHover { hovering = addEstimate != nil && $0 }
+        .animation(Motion.quick, value: hovering)
     }
     /// Events carry a 3pt bar in their calendar's colour.
     private var bar: Color? {
