@@ -189,17 +189,17 @@ struct SharedStorageSetupBanner: View {
         false
         #endif
     }
-    /// An unsigned Debug build has no App Group, so widgets can never connect. Say so once in the log rather than
-    /// showing a banner the developer cannot act on (mac-r2 CAL-2). Release builds always show it.
+    /// A build without the App Group entitlement (an unsigned local Debug or Release build) can never connect
+    /// widgets, so the banner would be permanent and the user could not act on it. Say so once in the log instead
+    /// (mac-r2 CAL-2). Every signed build carries the entitlement, so a real sharing failure still shows the banner.
     @MainActor static let suppressed: Bool = {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--hide-setup-banner") { return true }
-        guard !forced, !SharedStartupNativeFixture.enabled, !SharedStorageAvailability.appGroupEntitled else { return false }
-        SharedStorageAvailability.logger.notice("Debug build without an App Group: widgets and shared drafts stay off, and the setup banner is hidden.")
-        return true
-        #else
-        return false
+        guard !SharedStartupNativeFixture.enabled else { return false }
         #endif
+        guard !forced, !SharedStorageAvailability.appGroupEntitled else { return false }
+        SharedStorageAvailability.logger.notice("Build without an App Group: widgets and shared drafts stay off, and the setup banner is hidden.")
+        return true
     }()
     private var failed: Bool { Self.forced || store.startupSharingFailed }
     private var shown: Bool { Self.forced ? !dismissed : visible && !store.startupSharedStorageReady && !dismissed }
