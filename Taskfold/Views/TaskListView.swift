@@ -886,7 +886,7 @@ struct TaskListView: View {
             }))
         }
         func addRow(_ id: String, _ action: @escaping () -> Void) { lines.append(AppKitListLine(id: "add:" + id, kind: .add, add: action)) }
-        let signature = (dated ? "c" : "") + (dynamicTypeSize.isAccessibilitySize ? "a" : "") + (density == "compact" ? "" : "r")
+        let signature = (dated ? "c" : "") + (dynamicTypeSize.isAccessibilitySize ? "a" : "") + (density == "compact" ? "" : "r") + (workspace.nestedListReservesDisclosure ? "d" : "")
         func rows(_ tasks: [Record], day: String) {
             for task in workspace.visibleTasks(tasks) {
                 lines.append(AppKitListLine(id: day + "\u{1}" + task.id, kind: .task, task: task, day: day, token: signature))
