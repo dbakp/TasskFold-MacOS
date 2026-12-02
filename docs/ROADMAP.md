@@ -249,6 +249,15 @@ Owner decisions on the Mac task UI (design review `mac-task-ui`), Mac only; iOS 
 - [x] Popover polish: the task and batch popovers are a solid surface (white, or #2C2629 in dark) including the arrow, so crimson selected rows no longer bleed through, and the title, batch header and property values use primary ink ([Mac #245](https://github.com/dbakp/TasskFold-MacOS/pull/245)).
 - [ ] Search sits after Details in the toolbar (the system pins it to the trailing edge); the mockup has it before New Task.
 - [ ] Other UI tests that click the old "Inspector" button or expect the pane (reminder, recurrence and bulk-deadline inspector tests) are not updated yet.
+- [x] Fixes after first daily use: the widgets banner no longer shows on builds without an App Group, such as the unsigned local Release build ([Mac #246](https://github.com/dbakp/TasskFold-MacOS/pull/246)); day headers and "nothing planned" lines in the AppKit list no longer clip, because their hosting view always fills the row ([Mac #247](https://github.com/dbakp/TasskFold-MacOS/pull/247)).
+
+### Next: a Mac you'd choose over Todoist every day, then iPhone and iPad (agreed 2 December 2026)
+Goal: make the Mac app the owner's daily driver at a world-class level, then bring that quality to iPhone and iPad. Steps run in the owner's order: A, B, C, D, then E.
+- [ ] **A. Design review of the rest of the Mac app** (`design-review/mac-daily`): fresh on-screen captures, then the designer reviews Quick Add, the sidebar, the Today header, Calendar and Settings against Todoist and Things. One mockup page with ranked suggestions; the owner picks. Nothing is built in this step.
+- [ ] **B. Build the owner's picks**, one PR per area, in the order chosen. The everyday Release app is rebuilt after each one once the owner has quit it.
+- [ ] **C. Make the new task design solid**: update the UI tests that still expect the old inspector pane (reminder, recurrence, bulk deadline), fix the two list tests that already failed on main (Inbox review, project board), check whether #241 removed the Keychain dialog that blocked 8 tests, and move Search before New Task if macOS allows it.
+- [ ] **D. Bring the new design to iPhone and iPad**, where the designer judges it fits (selection ink, an inline New task row, task details in a popover on iPad). Mockup first.
+- [ ] **E. Owner items, together**: server push reminders (hosted switch-on), the walk-past geofence test on a real iPhone, and whether to rebuild or drop the iOS Live Activity.
 
 ### Mac first run (design review mac-r2, 19 November 2026)
 - [x] **PR 1, first-run fixes** ([Mac #199](https://github.com/dbakp/TasskFold-MacOS/pull/199), [iOS #211](https://github.com/dbakp/TaskFold-iOS/pull/211)):
