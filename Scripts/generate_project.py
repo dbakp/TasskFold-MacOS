@@ -12,7 +12,9 @@ def uid(name):
     return hashlib.md5(name.encode()).hexdigest()[:24].upper()
 
 app_sources = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "Taskfold").rglob("*.swift"))
-app_resources = ["Taskfold/Assets.xcassets", "Taskfold/Backend.plist", "Taskfold/TaskfoldIcon.icon", "Taskfold/Legal/AppAuth-LICENSE.txt", "Taskfold/Resources/complete.wav"]
+app_resources = ["Taskfold/Assets.xcassets", "Taskfold/Backend.plist", "Taskfold/TaskfoldIcon.icon", "Taskfold/Legal/AppAuth-LICENSE.txt", "Taskfold/Resources/complete.wav", "Taskfold/Resources/Fonts/Fraunces-SemiBold.ttf", "Taskfold/Resources/Fonts/Fraunces24pt-SemiBold.ttf", "Taskfold/Resources/Fonts/Fraunces-OFL.txt"]
+# The Fraunces fonts must be in the generated project too: isolated test hosts, test_mac.sh and make_dmg.sh all regenerate it,
+# and without these three entries every screen title silently falls back to SF.
 test_sources = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "TaskfoldUITests").rglob("*.swift"))
 widget_sources = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "TaskfoldWidgets").rglob("*.swift")) + ["Taskfold/Core/PreservingJSON.swift", "Taskfold/Core/WidgetActions.swift", "Taskfold/Core/FocusWidget.swift", "Taskfold/Core/ProjectPulseWidget.swift", "Taskfold/Core/SystemControls.swift"]
 # Set TASKFOLD_WIDGETS=0 to leave the widget extension out (for example while App Groups cannot be provisioned).

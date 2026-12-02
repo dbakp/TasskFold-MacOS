@@ -9,13 +9,21 @@ struct SidebarView: View {
     @State private var filterEditor: Record?
     @AppStorage("mac.sidebar.projectsExpanded") private var projectsExpanded = true
     @AppStorage("mac.sidebar.filtersExpanded") private var filtersExpanded = false
-    @AppStorage("mac.sidebar.labelsExpanded") private var labelsExpanded = false
+    /// "" until the user opens or closes Labels; then "open" or "closed". Unset, Labels starts open when there are 5 or fewer.
+    @AppStorage("mac.sidebar.labelsChoice") private var labelsChoice = ""
     @AppStorage("mac.sidebar.browseExpanded") private var browseExpanded = true
     private var today: String { Dates.day(Date()) }
     private var somedayListed: Set<String> { Planning.listedSomeday(rows: store.rows(Planning.table), account: store.userID) }
     /// "Assigned to me" belongs to team work: it shows once a project is shared or something is assigned (or while it is open).
     private var showsAssigned: Bool {
         workspace.section == .assigned || !workspace.assignedTasks.isEmpty || (!store.localMode && workspace.projectMembers.values.contains { $0.count > 1 })
+    }
+    /// Today's open count and how many of those are planned before today.
+    private var todayCounts: (total: Int, overdue: Int) {
+        let work = store.matching(TaskQuery(scope: .today), focus: store.focusScope?.hideOtherBadges ?? true).filter { TaskKind.mayComplete($0) && !$0.completed }
+        let zone = Calendar.current.timeZone.identifier
+        let now = today
+        return (work.count, work.filter { FilterRule.plannedDay($0, timeZone: zone) < now }.count)
     }
     var body: some View {
         let navigationCounts = store.navigationCounts
@@ -27,7 +35,8 @@ struct SidebarView: View {
         List(selection: Binding(get: { Optional(workspace.section) }, set: { if let value = $0 { workspace.section = value } })) {
             Section {
                 item(.inbox, "Inbox", count: store.focusScope?.hideOtherBadges == true ? 0 : store.inboxProductiveReading.work.filter { InboxReviewRequest.eligible($0) && !Planning.hides($0, listed: somedayListed) }.count, incomplete: store.inboxProductiveReading.incomplete, dropProject: "")
-                item(.today, "Today", count: store.matching(TaskQuery(scope: .today), focus: store.focusScope?.hideOtherBadges ?? true).filter { TaskKind.mayComplete($0) && !$0.completed }.count, incomplete: store.productiveReading.incomplete, dropDay: today)
+                // Overdue is the part of Today's count planned before today; it gets its own crimson capsule (review rank 7).
+                item(.today, "Today", count: todayCounts.total, overdue: todayCounts.overdue, incomplete: store.productiveReading.incomplete, dropDay: today)
                 item(.upcoming, "Upcoming", count: nil, dropDay: Dates.day(Calendar.current.date(byAdding: .day, value: 1, to: Date())!))
                 item(.calendar, "Calendar", count: nil)
                 item(.someday, "Someday", count: store.focusScope?.hideOtherBadges == true ? nil : store.somedayCount)
@@ -101,18 +110,24 @@ struct SidebarView: View {
                 } header: { SidebarSectionHeader(title: "Filters", addLabel: "New filter", addIdentifier: "newSavedView", add: newFilter) }
             }
             if !store.labels.isEmpty {
-                Section(isExpanded: $labelsExpanded) {
-                    ForEach(store.labels) { label in
-                        Label {
-                            HStack { Text(label.name).lineLimit(1); Spacer(); count(navigationCounts.label(label.id), incomplete: reading.incomplete) }
-                        } icon: { Image(systemName: "number").foregroundStyle(DS.Palette.textSecondary) }
-                        .tag(SidebarItem.label(label.id))
-                        .contextMenu { Button("Edit Label…") { labelEditor = label }; Button(store.isFavorite(.label(label.id)) ? "Remove Favorite" : "Add Favorite") { store.toggleFavorite(.label(label.id)) } }
+                let labelsOpen = labelsChoice.isEmpty ? store.labels.count <= 5 : labelsChoice == "open"
+                Section {
+                    if labelsOpen {
+                        ForEach(store.labels) { label in
+                            Label {
+                                HStack { Text(label.name).lineLimit(1); Spacer(); count(navigationCounts.label(label.id), incomplete: reading.incomplete) }
+                            } icon: { Image(systemName: "number").foregroundStyle(DS.Palette.textSecondary) }
+                            .tag(SidebarItem.label(label.id))
+                            .contextMenu { Button("Edit Label…") { labelEditor = label }; Button(store.isFavorite(.label(label.id)) ? "Remove Favorite" : "Add Favorite") { store.toggleFavorite(.label(label.id)) } }
+                        }
                     }
-                } header: { SidebarSectionHeader(title: "Labels", addLabel: "New label", addIdentifier: "newLabel", add: newLabel) }
+                } header: {
+                    // The chevron is always visible here (review rank 7), so a collapsed Labels never reads as an empty header.
+                    SidebarSectionHeader(title: "Labels", addLabel: "New label", addIdentifier: "newLabel", add: newLabel, expanded: labelsOpen) { labelsChoice = labelsOpen ? "closed" : "open" }
+                }
             }
             Section(isExpanded: $browseExpanded) {
-                item(.all, "All tasks", count: navigationCounts.total, incomplete: reading.incomplete)
+                item(.all, "All tasks", count: nil)
                 if showsAssigned { item(.assigned, "Assigned to me", count: workspace.assignedTasks.filter { TaskKind.mayComplete($0) && !$0.completed }.count) }
                 item(.completed, "Completed", count: nil)
             } header: { Text("Browse") }
@@ -164,12 +179,24 @@ struct SidebarView: View {
     @ViewBuilder private func count(_ value: Int, incomplete: Bool = false) -> some View {
         if value > 0 || incomplete { Text((incomplete ? "≥" : "") + String(value)).font(.callout).monospacedDigit().foregroundStyle(.secondary).id(value).transition(.textSwap).animation(Transitions.Ease.smoothOut, value: value) }
     }
-    @ViewBuilder private func item(_ item: SidebarItem, _ title: String, count value: Int?, incomplete: Bool = false, dropDay: String? = nil, dropProject: String? = nil) -> some View {
+    /// Today's count with late work: a crimson capsule for the overdue tasks, then the rest as plain ink.
+    private func overdueCount(_ late: Int, rest: Int) -> some View {
+        HStack(spacing: 4) {
+            Text(String(late)).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+                .padding(.horizontal, 5).frame(minWidth: 16, minHeight: 16)
+                .background(Color.brandCrimson, in: .capsule)
+            if rest > 0 { Text(String(rest)).font(.callout).monospacedDigit().foregroundStyle(.secondary) }
+        }
+        .id(late * 10_000 + rest).transition(.textSwap).animation(Transitions.Ease.smoothOut, value: late * 10_000 + rest)
+    }
+    @ViewBuilder private func item(_ item: SidebarItem, _ title: String, count value: Int?, overdue: Int = 0, incomplete: Bool = false, dropDay: String? = nil, dropProject: String? = nil) -> some View {
         // Glyphs are quiet secondary ink; only Today keeps crimson, so the colour still means "today" (owner decision 1).
-        let label = Label { HStack { Text(title); Spacer(); if let value { count(value, incomplete: incomplete) } } } icon: {
+        // With overdue work the count reads "1 · 4": a crimson capsule for the late part, then the rest in ink.
+        let late = min(overdue, value ?? 0)
+        let label = Label { HStack(spacing: 6) { Text(title); Spacer(); if late > 0, let value { overdueCount(late, rest: value - late) } else if let value { count(value, incomplete: incomplete) } } } icon: {
             Image(systemName: item.symbol).foregroundStyle(item == .today ? Color.brandCrimson : DS.Palette.textSecondary)
         }
-            .tag(item).accessibilityLabel(title)
+            .tag(item).accessibilityLabel(late > 0 ? "\(title), \(late) overdue" + ((value ?? 0) - late > 0 ? ", \((value ?? 0) - late) due today" : "") : title)
         if dropDay != nil || dropProject != nil {
             TaskDropTarget(onDrop: { ids in
                 if let dropDay { workspace.reschedule(Set(ids), to: dropDay, label: item == .today ? "today" : "tomorrow") }
@@ -237,30 +264,26 @@ struct SyncFooter: View {
     }
 }
 
-/// Local mode's way back to sign-in (OA-2): "Not synced", where the tasks are, and a Sign In… button.
+/// Local mode's way back to sign-in (OA-2), one 30 pt row (design review rank 5): "On this Mac … Sign In… ···".
+/// "Sign In…" is a link-style button; ⇧⌘L is in its tooltip, and ⋯ keeps the tools menu.
 struct LocalSignInCard: View {
     @Environment(Workspace.self) private var workspace
     var preview = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(spacing: 0) {
+            Divider()
             HStack(spacing: 8) {
-                Image(systemName: "laptopcomputer").foregroundStyle(DS.Palette.textSecondary)
-                Text("Not synced").font(.system(size: 13, weight: .semibold))
+                Image(systemName: "laptopcomputer").foregroundStyle(DS.Palette.textSecondary).frame(width: 18)
+                Text("On this Mac").font(.system(size: 12)).foregroundStyle(DS.Palette.textSecondary).lineLimit(1)
                 Spacer(minLength: 0)
+                Button("Sign In…") { workspace.presentSignIn() }
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.brandCrimson)
+                    .help("Sign in to sync your tasks (⇧⌘L)").accessibilityHint("Shortcut Shift Command L")
+                    .accessibilityIdentifier("sidebarSignIn")
                 if !preview { SidebarToolsMenu() }
             }
-            Text("Tasks are saved only on this Mac.").font(.system(size: 11)).foregroundStyle(DS.Palette.textSecondary).padding(.leading, 26)
-            HStack {
-                Button("Sign In…") { workspace.presentSignIn() }
-                    .buttonStyle(.bordered).controlSize(.small).accessibilityIdentifier("sidebarSignIn")
-                Spacer()
-                Text("⇧⌘L").font(.system(size: 11)).foregroundStyle(DS.Palette.textTertiary)
-            }.padding(.leading, 26).padding(.top, 4)
+            .padding(.horizontal, 8).frame(height: 30)
         }
-        .padding(12)
-        .background(DS.Palette.surfaceRaised, in: .rect(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DS.Palette.separator.opacity(0.6), lineWidth: 0.5))
-        .padding(.horizontal, 8).padding(.bottom, 8)
         .accessibilityElement(children: .contain).accessibilityIdentifier("localSignInCard")
     }
 }
@@ -271,6 +294,9 @@ struct SidebarSectionHeader: View {
     let addLabel: String
     let addIdentifier: String
     let add: () -> Void
+    /// Non-nil gives the header an always-visible chevron that calls `toggle`; nil leaves disclosure to the system's hover chevron.
+    var expanded: Bool? = nil
+    var toggle: () -> Void = {}
     @State private var hovering = false
     var body: some View {
         HStack {
@@ -280,6 +306,12 @@ struct SidebarSectionHeader: View {
                 .buttonStyle(.plain).foregroundStyle(DS.Palette.textSecondary)
                 .opacity(hovering ? 1 : 0)
                 .help(addLabel).accessibilityLabel(addLabel).accessibilityIdentifier(addIdentifier)
+            if let expanded {
+                Button(action: toggle) { Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 20).contentShape(.rect) }
+                    .buttonStyle(.plain).foregroundStyle(DS.Palette.textTertiary)
+                    .help(expanded ? "Collapse \(title)" : "Expand \(title)")
+                    .accessibilityLabel(expanded ? "Collapse \(title)" : "Expand \(title)").accessibilityIdentifier("toggle\(title)")
+            }
         }
         .contentShape(.rect)
         .onHover { hovering = $0 }
