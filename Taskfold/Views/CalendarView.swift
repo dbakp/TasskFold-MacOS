@@ -444,7 +444,7 @@ struct CalendarView: View {
         }
     }
     private func calendarCardKey(_ press: KeyPress, task: Record, day: Date) -> KeyPress.Result {
-        guard focusedCard == task.id, press.modifiers.intersection([.command, .option, .control]).isEmpty else { return .ignored }
+        guard !quickAddVisible, press.modifiers.intersection([.command, .option, .control]).isEmpty else { return .ignored }
         switch press.key {
         case .space: workspace.complete(task)
         case .return: workspace.open(task.id)
