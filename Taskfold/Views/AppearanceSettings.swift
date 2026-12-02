@@ -19,36 +19,34 @@ struct AppearanceSettings: View {
                 Toggle("Day ring", isOn: $showDayRing).accessibilityIdentifier("showDayRingToggle").help(DayRingSetting.footer)
             }
             Section("Accent") {
-                let rows = Color.accents.chunked(into: 4)
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
-                    ForEach(rows.indices, id: \.self) { row in
-                        GridRow {
-                            ForEach(rows[row], id: \.key) { option in
-                                swatch(option.key, option.name, option.color).gridColumnAlignment(.leading)
-                            }
-                        }
+                // One row of circles, a ring on the selected one, and its name shown once under the row (as macOS Appearance does).
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 12) {
+                        ForEach(Color.accents, id: \.key) { option in swatch(option.key, option.name, option.color) }
+                        // A custom colour applies as you pick it, and is kept in the recent colours below.
+                        Button {
+                            colorPanel.show(proposed) { proposed = $0; applyCustom($0) }
+                        } label: {
+                            Circle().fill(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center))
+                                .frame(width: Self.dot, height: Self.dot)
+                                .overlay(Circle().strokeBorder(.primary.opacity(0.2)))
+                                .padding(3)
+                        }.buttonStyle(.plain).help("Custom…")
+                            .accessibilityLabel("Choose custom color").accessibilityIdentifier("customAccentPicker")
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
-                LabeledContent("Custom") {
-                    // A custom colour applies as you pick it, and is kept in the recent colours below.
-                    Button {
-                        colorPanel.show(proposed) { proposed = $0; applyCustom($0) }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Circle().fill(proposed).frame(width: 16, height: 16).overlay(Circle().strokeBorder(.primary.opacity(0.2)))
-                            Text("Choose…")
-                        }
-                    }.accessibilityLabel("Choose custom color").accessibilityIdentifier("customAccentPicker")
-                }
+                    Text(selectedName).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("accentName")
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
                 if !customs.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 12) {
-                            ForEach(customs, id: \.self) { value in
-                                swatch("custom:" + value.dropFirst(), value, Color.project(value))
-                                    .contextMenu { Button("Remove Saved Color") { saved = customs.filter { $0 != value }.joined(separator: ",") } }
+                    LabeledContent("Recent") {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 12) {
+                                ForEach(customs, id: \.self) { value in
+                                    swatch("custom:" + value.dropFirst(), value, Color.project(value))
+                                        .contextMenu { Button("Remove Saved Color") { saved = customs.filter { $0 != value }.joined(separator: ",") } }
+                                }
                             }
-                        }.padding(4)
-                    }.frame(height: 62)
+                        }.scrollIndicators(.hidden)
+                    }
                 }
             }
         }.formStyle(.grouped).onDisappear { colorPanel.close() }
@@ -59,14 +57,19 @@ struct AppearanceSettings: View {
         saved = ([value] + customs.filter { $0 != value }).prefix(24).joined(separator: ",")
         accent = "custom:" + value.dropFirst()
     }
+    private static let dot: CGFloat = 24
+    private var selectedName: String {
+        if let known = Color.accents.first(where: { $0.key == accent }) { return known.name }
+        return accent.hasPrefix("custom:") ? "Custom" : accent.capitalized
+    }
     private func swatch(_ value: String, _ name: String, _ color: Color) -> some View {
-        Button { accent = value } label: {
-            HStack(spacing: 6) {
-                Circle().fill(color).frame(width: 22, height: 22).overlay(Circle().strokeBorder(.primary.opacity(0.2)))
-                Text(name).font(.caption).lineLimit(1)
-                if accent == value { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
-            }.frame(minHeight: 28)
-        }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(accent == value ? .isSelected : [])
+        let selected = accent == value
+        return Button { accent = value } label: {
+            Circle().fill(color).frame(width: Self.dot, height: Self.dot)
+                .overlay(Circle().strokeBorder(.primary.opacity(0.2)))
+                // The ring sits just outside the dot, so selecting never moves its neighbours.
+                .padding(3).overlay(Circle().strokeBorder(Color.primary.opacity(0.85), lineWidth: 2).opacity(selected ? 1 : 0))
+        }.buttonStyle(.plain).help(name).accessibilityLabel(name).accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("accent-" + value)
     }
 }
@@ -91,11 +94,5 @@ struct AppearanceSettings: View {
         NSColorPanel.shared.setTarget(nil)
         NSColorPanel.shared.setAction(nil)
         changed = nil
-    }
-}
-
-private extension Array {
-    func chunked(into size: Int) -> [[Element]] {
-        stride(from: 0, to: count, by: size).map { Array(self[$0..<Swift.min($0 + size, count)]) }
     }
 }

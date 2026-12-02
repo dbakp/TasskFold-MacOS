@@ -9,20 +9,39 @@ import UserNotifications
 struct SettingsView: View {
     @Environment(Store.self) private var store
     @Environment(Workspace.self) private var workspace
+    /// The measured content height of each tab. The window fits the selected tab, up to `maxHeight`, then the tab scrolls.
+    @State private var heights: [SettingsTab: CGFloat] = [:]
+    static let width: CGFloat = 620, maxHeight: CGFloat = 720, minHeight: CGFloat = 240
+    /// Import and Invitations live in Account; the older deep links (`.imports`, `.invitations`) land there.
+    private var visibleTab: SettingsTab { workspace.settingsTab.visible }
+    private var pendingInvitations: Int {
+        store.rows("project_collaborators").filter { $0.string("status") == "pending" && ($0.string("user_id") == store.userID || $0.string("invited_email").lowercased() == store.email.lowercased()) }.count
+    }
+    private func pane<Content: View>(_ tab: SettingsTab, @ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView {
+            content().scrollDisabled(true)
+                .frame(width: Self.width)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[tab] = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: Self.width)
+    }
     var body: some View {
         @Bindable var workspace = workspace
+        let height = min(Self.maxHeight, max(Self.minHeight, heights[visibleTab] ?? 520))
         VStack(spacing: 0) {
             AccountRemovalRecoveryBanner()
-            TabView(selection: $workspace.settingsTab) {
-                GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
-                AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintpalette") }.tag(SettingsTab.appearance)
-                AccountSettings().tabItem { Label("Account", systemImage: "person.crop.circle") }.tag(SettingsTab.account)
-                PrivacySettings().tabItem { Label("Privacy", systemImage: "hand.raised") }.tag(SettingsTab.privacy)
-                ImportSettings().tabItem { Label("Import", systemImage: "square.and.arrow.down") }.tag(SettingsTab.imports)
-                AccountToolsSettings().tabItem { Label("Invitations", systemImage: "person.2") }.tag(SettingsTab.invitations)
+            TabView(selection: Binding(get: { visibleTab }, set: { workspace.settingsTab = $0 })) {
+                pane(.general) { GeneralSettings() }.tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
+                pane(.reminders) { RemindersSettings() }.tabItem { Label("Reminders", systemImage: "bell") }.tag(SettingsTab.reminders)
+                pane(.appearance) { AppearanceSettings() }.tabItem { Label("Appearance", systemImage: "paintpalette") }.tag(SettingsTab.appearance)
+                pane(.account) { AccountSettings() }.tabItem { Label("Account", systemImage: "person.crop.circle") }.tag(SettingsTab.account).badge(pendingInvitations)
+                pane(.privacy) { PrivacySettings() }.tabItem { Label("Privacy", systemImage: "hand.raised") }.tag(SettingsTab.privacy)
             }
+            .frame(height: height)
         }
-        .frame(width: 620, height: 560)
+        .frame(width: Self.width)
+        .animation(.easeInOut(duration: 0.2), value: height)
         #if DEBUG
         .task { await captureSettingsPane() }
         #endif
@@ -34,13 +53,14 @@ struct SettingsView: View {
 
 #if DEBUG
 extension SettingsView {
-    /// `--open-settings=<tab> --capture-settings=general|appearance|account|privacy|import|invitations[:name.png]`: hosts that pane alone, offscreen,
+    /// `--open-settings=<tab> --capture-settings=general|reminders|appearance|account|privacy|import|invitations[:name.png]`: hosts that pane alone, offscreen,
     /// and writes a PNG to the temp directory (the Settings window itself cannot be captured).
     @MainActor fileprivate func captureSettingsPane() async {
         guard let spec = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--capture-settings=") }).map({ String($0.dropFirst(19)) }) else { return }
         let parts = spec.split(separator: ":").map(String.init)
         let pane: AnyView
         switch parts[0] {
+        case "reminders": pane = AnyView(RemindersSettings())
         case "appearance": pane = AnyView(AppearanceSettings())
         case "account": pane = AnyView(AccountSettings())
         case "privacy": pane = AnyView(PrivacySettings())
@@ -64,9 +84,7 @@ extension SettingsView {
 struct GeneralSettings: View {
     @Environment(Store.self) private var store
     @Environment(Workspace.self) private var workspace
-    @AppStorage("appearance") private var appearance = "system"
     @AppStorage("defaultView") private var defaultView = "today"
-    @AppStorage("accent") private var accent = "rose"
     @AppStorage(CompletionSound.defaultsKey) private var playCompletionSound = true
     var body: some View {
         Form {
@@ -78,6 +96,27 @@ struct GeneralSettings: View {
             }
             Toggle("Play sound on completion", isOn: $playCompletionSound).accessibilityIdentifier("playCompletionSound")
             GlobalQuickAddSettings()
+            if store.signedIn {
+                Section("Date words") { DatePhrasePreferencesView() }
+            } else {
+                Text("Open a workspace to change date preferences.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            MacSwipeSettings()
+            Section {
+                Button("Show Starter Project") { workspace.openStarterProject(); NSApp.windows.first { $0.identifier?.rawValue.contains("Taskfold") == true || $0.title == workspace.navigationTitle }?.makeKeyAndOrderFront(nil) }
+                    .disabled(!store.signedIn)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// Everything about reminders in one place: the master switch, automatic reminders, snooze, place and remote reminders.
+struct RemindersSettings: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        Form {
             Toggle("Task reminders", isOn: Binding(get: { store.remindersEnabled }, set: { enabled in if enabled { Task { await store.enableNotifications() } } else { store.disableNotifications() } }))
                 .disabled(!store.signedIn || store.requestingNotifications || store.requestingFocusAlerts)
             if store.requestingNotifications {
@@ -90,7 +129,6 @@ struct GeneralSettings: View {
             MacNotificationInspectionView()
             #endif
             if store.signedIn {
-                Section("Date words") { DatePhrasePreferencesView() }
                 Section("Automatic reminders") { ReminderAutomaticPreferencesView() }
                 Section("Snooze") { ReminderSnoozePreferencesView() }
                 Section("Place reminders") {
@@ -100,13 +138,8 @@ struct GeneralSettings: View {
                 }
                 Section("Remote reminders") { RemoteReminderRegistrationView() }
             } else {
-                Text("Open a workspace to change date and reminder preferences.")
+                Text("Open a workspace to change reminder preferences.")
                     .font(.caption).foregroundStyle(.secondary)
-            }
-            MacSwipeSettings()
-            Section {
-                Button("Show Starter Project") { workspace.openStarterProject(); NSApp.windows.first { $0.identifier?.rawValue.contains("Taskfold") == true || $0.title == workspace.navigationTitle }?.makeKeyAndOrderFront(nil) }
-                    .disabled(!store.signedIn)
             }
         }
         .formStyle(.grouped)
@@ -206,14 +239,21 @@ struct AccountSettings: View {
     @State private var deletionWorkspace: WorkspaceBinding?
     @State private var resetMessage: String?
     @State private var sendingReset = false
+    @State private var importingTodoist = false
+    @State private var invitationsPresented = false
+    private var pendingInvitations: Int {
+        store.rows("project_collaborators").filter { $0.string("status") == "pending" && ($0.string("user_id") == store.userID || $0.string("invited_email").lowercased() == store.email.lowercased()) }.count
+    }
     var body: some View {
         Form {
-            Section("Account") {
+            Section {
                 if store.localMode || !store.signedIn {
-                    LabeledContent("Account") { VStack(alignment: .trailing, spacing: 2) { Text("Not signed in"); Text("Tasks are saved only on this Mac").font(.caption).foregroundStyle(.secondary) } }
-                    HStack {
-                        Button("Sign In…") { requestSignIn() }.buttonStyle(.borderedProminent).tint(DS.Palette.accentFill).accessibilityIdentifier("accountSignIn")
+                    // One row, with the buttons beside it; the section carries no "Account" header over an "Account" row.
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) { Text("Not signed in"); Text("Tasks are saved only on this Mac").font(.caption).foregroundStyle(.secondary) }
+                        Spacer(minLength: 8)
                         Button("Create Account…") { requestSignIn() }.accessibilityIdentifier("accountCreate")
+                        Button("Sign In…") { requestSignIn() }.buttonStyle(.borderedProminent).tint(DS.Palette.accentFill).accessibilityIdentifier("accountSignIn")
                     }
                 } else { LabeledContent("Signed in as", value: store.email) }
                 if store.signedIn && !store.localMode {
@@ -235,6 +275,24 @@ struct AccountSettings: View {
                     Button("Delete Account…", role: .destructive) { deletionWorkspace = WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration); deletingAccount = true }.disabled(store.accountRemovalBusy || store.accountRemovalBlocked).accessibilityIdentifier("deleteAccount")
                 } header: { Text("Security") } footer: {
                     if workspace.previewsAccount { Text("Preview: these actions need a signed-in account.").font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+            Section("Import") {
+                if (store.localMode || !store.signedIn) && !store.todoistImportFixture {
+                    LabeledContent("Import from Todoist…") { Button("Sign In…") { requestSignIn() } }
+                } else {
+                    Button("Import from Todoist…", systemImage: "square.and.arrow.down") { importingTodoist = true }.accessibilityIdentifier("todoistImportRow")
+                }
+            }
+            if store.signedIn && !store.localMode {
+                Section("Invitations") {
+                    Button { invitationsPresented = true } label: {
+                        HStack {
+                            Label("Project invitations…", systemImage: "person.2")
+                            Spacer()
+                            if pendingInvitations > 0 { Text("\(pendingInvitations) pending").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 2).background(.quaternary, in: Capsule()) }
+                        }
+                    }.accessibilityIdentifier("projectInvitations")
                 }
             }
             if EmailCaptureAvailability.enabled && store.signedIn && !store.localMode {
@@ -275,6 +333,16 @@ struct AccountSettings: View {
         .onAppear { refreshProfileDraft() }
         .onChange(of: store.workspaceGeneration) { _, _ in refreshProfileDraft(); avatarWorkspace = nil; avatarUploadID = UUID(); uploading = false; importingAvatar = false }
         .onChange(of: store.accountName) { _, _ in refreshProfileDraft() }
+        .task(id: workspace.settingsTab) {
+            // Older deep links (Account menu, File ▸ Import, invitation routes) land on Account and open the matching sheet.
+            switch workspace.settingsTab {
+            case .imports: workspace.settingsTab = .account; importingTodoist = true
+            case .invitations: workspace.settingsTab = .account; invitationsPresented = true
+            default: break
+            }
+        }
+        .sheet(isPresented: $importingTodoist) { ImportSettings() }
+        .sheet(isPresented: $invitationsPresented) { AccountToolsSettings() }
         .sheet(isPresented: $emailCapture) { NavigationStack { EmailCaptureView() } }
         .sheet(isPresented: $webhookAccess) { NavigationStack { WebhookAccessView() } }
         .sheet(isPresented: $teamsPresented) { NavigationStack { TeamOrganizationView() } }
@@ -345,17 +413,25 @@ struct AccountSettings: View {
     }
 }
 
+/// The invitations sheet opened from Account.
 struct AccountToolsSettings: View {
     @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
-        if store.localMode || !store.signedIn {
-            AccountRequiredView(title: "Project invitations", detail: "Sign in to accept invitations and collaborate on projects.")
-        } else { InvitationsView().padding() }
+        VStack(spacing: 0) {
+            if store.localMode || !store.signedIn {
+                AccountRequiredView(title: "Project invitations", detail: "Sign in to accept invitations and collaborate on projects.")
+            } else { InvitationsView().padding() }
+            Divider()
+            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding(12)
+        }.frame(width: 520, height: 420)
     }
 }
 
+/// The Todoist import sheet opened from Account.
 struct ImportSettings: View {
     @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Import from Todoist").accessibilityIdentifier("todoistImportSettings").font(.title2.weight(.semibold)).frame(maxWidth: .infinity, alignment: (store.localMode || !store.signedIn) && !store.todoistImportFixture ? .center : .leading).padding(.horizontal, 20).padding(.top, 16)
@@ -363,19 +439,22 @@ struct ImportSettings: View {
                 AccountRequiredView(title: "Bring your tasks to Taskfold", detail: "Sign in to preview and import your Todoist projects, sections, labels, tasks, subtasks, and comments.")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { TodoistImportView() }
-        }
+            Divider()
+            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding(.horizontal, 12).padding(.bottom, 12)
+        }.frame(width: 560, height: 560)
     }
 }
 
 struct AccountRequiredView: View {
     @Environment(Workspace.self) private var workspace
+    @Environment(\.dismiss) private var dismiss
     let title: String
     let detail: String
     var body: some View {
         ContentUnavailableView {
             Label(title, systemImage: "person.crop.circle")
         } description: { Text(detail) } actions: {
-            Button("Sign In…") { workspace.presentSignIn() }
+            Button("Sign In…") { dismiss(); workspace.presentSignIn() }
                 .buttonStyle(.borderedProminent)
         }
     }

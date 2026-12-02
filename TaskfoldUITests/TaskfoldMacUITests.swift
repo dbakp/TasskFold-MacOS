@@ -312,7 +312,7 @@ final class TaskfoldMacUITests: XCTestCase {
             XCTAssertEqual(count.label, key.capitalized)
             XCTAssertEqual(count.value as? String, value)
         }
-        for _ in 0..<8 where !importer.isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -400) }
+        for _ in 0..<8 where !importer.isHittable { app.sheets.firstMatch.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -400) }
         XCTAssertTrue(app.descendants(matching: .any)["todoistWarning-1"].firstMatch.exists); importer.click()
         XCTAssertTrue(app.staticTexts["todoistImportError"].waitForExistence(timeout: 5))
         let failure = app.staticTexts["todoistImportError"]
@@ -781,6 +781,11 @@ final class TaskfoldMacUITests: XCTestCase {
         app.buttons["Appearance"].click()
         XCTAssertTrue(app.buttons["customAccentPicker"].waitForExistence(timeout: 5))
         app.radioButtons["Compact"].click()
+        // The appearance control follows the stored setting (a capture that forces light/dark through the window is what showed "System").
+        app.radioButtons["Light"].click()
+        XCTAssertEqual(app.radioButtons["Light"].value as? Int, 1, "Choosing Light must leave Light selected")
+        app.radioButtons["System"].click()
+        XCTAssertEqual(app.radioButtons["System"].value as? Int, 1)
         app.buttons["customAccentPicker"].click()
         let colors = app.windows["Colors"]
         XCTAssertTrue(colors.waitForExistence(timeout: 5))
@@ -1507,7 +1512,8 @@ final class TaskfoldMacUITests: XCTestCase {
         app.menuItems["Import from Todoist…"].click()
         XCTAssertTrue(app.descendants(matching: .any)["todoistImportSettings"].waitForExistence(timeout: 5))
         // The Import pane's own Sign In… (the sidebar card has one with the same title, so exclude it by identifier).
-        let importSignIn = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Sign In…", "sidebarSignIn")).firstMatch
+        // Import is a sheet over Settings ▸ Account now; its own Sign In… is the one in the sheet.
+        let importSignIn = app.sheets.buttons["Sign In…"].firstMatch
         XCTAssertTrue(importSignIn.waitForExistence(timeout: 5), app.debugDescription); importSignIn.click()
         XCTAssertTrue(app.textFields["authEmail"].waitForExistence(timeout: 10))
         app.buttons["Cancel"].click()  // the sign-in sheet's only way out is Cancel (Esc)
@@ -2424,7 +2430,7 @@ extension TaskfoldMacUITests {
         app.buttons["General"].firstMatch.click()
         app.buttons["Account"].firstMatch.click()
         let leave = app.buttons["Close Local Workspace…"]
-        for _ in 0..<5 where !leave.isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -400) }
+        for _ in 0..<5 where !leave.isHittable { app.windows["Account"].scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -400) }
         XCTAssertTrue(leave.isHittable); leave.click()
         XCTAssertTrue(app.sheets.buttons["Close"].firstMatch.waitForExistence(timeout: 5)); app.sheets.buttons["Close"].firstMatch.click()
         XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(contentsOf: cache)) as! NSDictionary, before)
@@ -2434,7 +2440,7 @@ extension TaskfoldMacUITests {
         XCTAssertTrue(app.outlines.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(contentsOf: cache)) as! NSDictionary, before)
         app.typeKey(",", modifierFlags: .command); app.buttons["Account"].firstMatch.click()
-        for _ in 0..<5 where !app.buttons["backupImport"].isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: 400) }
+        for _ in 0..<5 where !app.buttons["backupImport"].isHittable { app.windows["Account"].scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: 400) }
         choose()
         XCTAssertTrue(app.descendants(matching: .any)["restoreAdded"].firstMatch.waitForExistence(timeout: 10), "The old view must release its coordinated read before retry")
         retainWindow(app, name: "Mac backup retry after navigation and workspace return")
@@ -4463,7 +4469,7 @@ extension TaskfoldMacUITests {
         let field = app.secureTextFields["todoistToken"]; XCTAssertTrue(field.waitForExistence(timeout: 8))
         let window = app.windows.containing(.secureTextField, identifier: "todoistToken").firstMatch
         func reveal(_ control: XCUIElement, top: Bool = false) {
-            for _ in 0..<12 where !control.isHittable { window.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: top ? 400 : -400) }
+            for _ in 0..<12 where !control.isHittable { window.sheets.firstMatch.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: top ? 400 : -400) }
             XCTAssertTrue(control.exists && control.isHittable, app.debugDescription)
         }
         field.click(); field.typeText("fixture-heading-blocked-token"); app.buttons["todoistPreview"].click()
