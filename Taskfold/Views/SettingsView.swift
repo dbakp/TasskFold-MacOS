@@ -15,7 +15,10 @@ struct SettingsView: View {
     /// Import and Invitations live in Account; the older deep links (`.imports`, `.invitations`) land there.
     private var visibleTab: SettingsTab { workspace.settingsTab.visible }
     private var pendingInvitations: Int {
-        store.rows("project_collaborators").filter { $0.string("status") == "pending" && ($0.string("user_id") == store.userID || $0.string("invited_email").lowercased() == store.email.lowercased()) }.count
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--settings-badge-demo") { return 2 }
+        #endif
+        return store.rows("project_collaborators").filter { $0.string("status") == "pending" && ($0.string("user_id") == store.userID || $0.string("invited_email").lowercased() == store.email.lowercased()) }.count
     }
     private func pane<Content: View>(_ tab: SettingsTab, @ViewBuilder _ content: () -> Content) -> some View {
         ScrollView {
@@ -31,15 +34,19 @@ struct SettingsView: View {
         let height = min(Self.maxHeight, max(Self.minHeight, heights[visibleTab] ?? 520))
         VStack(spacing: 0) {
             AccountRemovalRecoveryBanner()
-            TabView(selection: Binding(get: { visibleTab }, set: { workspace.settingsTab = $0 })) {
-                pane(.general) { GeneralSettings() }.tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
-                pane(.reminders) { RemindersSettings() }.tabItem { Label("Reminders", systemImage: "bell") }.tag(SettingsTab.reminders)
-                pane(.appearance) { AppearanceSettings() }.tabItem { Label("Appearance", systemImage: "paintpalette") }.tag(SettingsTab.appearance)
-                pane(.account) { AccountSettings() }.tabItem { Label("Account", systemImage: "person.crop.circle") }.tag(SettingsTab.account).badge(pendingInvitations)
-                pane(.privacy) { PrivacySettings() }.tabItem { Label("Privacy", systemImage: "hand.raised") }.tag(SettingsTab.privacy)
+            SettingsTabStrip(selection: Binding(get: { visibleTab }, set: { workspace.settingsTab = $0 }), badge: [.account: pendingInvitations])
+            Group {
+                switch visibleTab {
+                case .general: pane(.general) { GeneralSettings() }
+                case .reminders: pane(.reminders) { RemindersSettings() }
+                case .appearance: pane(.appearance) { AppearanceSettings() }
+                case .account, .imports, .invitations: pane(.account) { AccountSettings() }
+                case .privacy: pane(.privacy) { PrivacySettings() }
+                }
             }
             .frame(height: height)
         }
+        .background(SettingsWindowTitle(title: visibleTab.title))
         .frame(width: Self.width)
         // Settings follows the system accent, not the app's crimson; the accent picker's swatches keep their own fills.
         .tint(SystemAccent.color)
@@ -50,6 +57,75 @@ struct SettingsView: View {
         .alert("Something needs attention", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
         } message: { Text(store.error ?? "") }
+    }
+}
+
+/// Names the Settings window after the selected pane, centred in the title bar like the native toolbar-tab Settings window.
+private struct SettingsWindowTitle: NSViewRepresentable {
+    let title: String
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async { view.window?.title = title }
+    }
+}
+
+extension SettingsTab {
+    static let toolbarTabs: [SettingsTab] = [.general, .reminders, .appearance, .account, .privacy]
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .reminders: "Reminders"
+        case .appearance: "Appearance"
+        case .account, .imports, .invitations: "Account"
+        case .privacy: "Privacy"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .reminders: "bell"
+        case .appearance: "paintpalette"
+        case .account, .imports, .invitations: "person.crop.circle"
+        case .privacy: "hand.raised"
+        }
+    }
+}
+
+/// The Settings tabs, drawn like the native Settings toolbar (icon over label, rounded highlight on the selected tab) but tinted
+/// with the system accent. AppKit paints a real toolbar's selection with `NSColor.controlAccentColor`, which is the app's crimson here.
+struct SettingsTabStrip: View {
+    @Binding var selection: SettingsTab
+    var badge: [SettingsTab: Int] = [:]
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(SettingsTab.toolbarTabs, id: \.self) { tab in
+                let selected = tab == selection
+                Button { selection = tab } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: tab.symbol).font(.system(size: 20, weight: .regular)).frame(height: 24)
+                            .overlay(alignment: .topTrailing) {
+                                if let count = badge[tab], count > 0 {
+                                    Text("\(count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+                                        .padding(.horizontal, 5).frame(minWidth: 16, minHeight: 16)
+                                        .background(Color.red, in: Capsule()).offset(x: 10, y: -4)
+                                }
+                            }
+                        Text(tab.title).font(.system(size: 12))
+                    }
+                    .foregroundStyle(selected ? SystemAccent.color : Color.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .frame(minWidth: 62)
+                    .background { if selected { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SystemAccent.color.opacity(0.14)) } }
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
+                .accessibilityValue(badge[tab].map { $0 > 0 ? "\($0) pending" : "" } ?? "")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("settingsTab-\(tab.rawValue)")
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.top, 6).padding(.bottom, 8)
     }
 }
 
