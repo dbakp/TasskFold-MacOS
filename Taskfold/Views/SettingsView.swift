@@ -41,6 +41,8 @@ struct SettingsView: View {
             .frame(height: height)
         }
         .frame(width: Self.width)
+        // Settings follows the system accent, not the app's crimson; the accent picker's swatches keep their own fills.
+        .tint(SystemAccent.color)
         .animation(.easeInOut(duration: 0.2), value: height)
         #if DEBUG
         .task { await captureSettingsPane() }
@@ -48,6 +50,24 @@ struct SettingsView: View {
         .alert("Something needs attention", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
         } message: { Text(store.error ?? "") }
+    }
+}
+
+/// The accent the user chose in System Settings. `NSColor.controlAccentColor` answers with the app's own crimson (the asset
+/// catalog sets one), so read the global preference instead: absent is Multicolor (blue), the rest are the fixed system colours.
+enum SystemAccent {
+    static var color: Color {
+        let value = UserDefaults(suiteName: ".GlobalPreferences")?.object(forKey: "AppleAccentColor") as? Int
+        switch value {
+        case -1: return Color(nsColor: .systemGray)
+        case 0: return Color(nsColor: .systemRed)
+        case 1: return Color(nsColor: .systemOrange)
+        case 2: return Color(nsColor: .systemYellow)
+        case 3: return Color(nsColor: .systemGreen)
+        case 5: return Color(nsColor: .systemPurple)
+        case 6: return Color(nsColor: .systemPink)
+        default: return Color(nsColor: .systemBlue)
+        }
     }
 }
 
@@ -253,7 +273,7 @@ struct AccountSettings: View {
                         VStack(alignment: .leading, spacing: 2) { Text("Not signed in"); Text("Tasks are saved only on this Mac").font(.caption).foregroundStyle(.secondary) }
                         Spacer(minLength: 8)
                         Button("Create Account…") { requestSignIn() }.accessibilityIdentifier("accountCreate")
-                        Button("Sign In…") { requestSignIn() }.buttonStyle(.borderedProminent).tint(DS.Palette.accentFill).accessibilityIdentifier("accountSignIn")
+                        Button("Sign In…") { requestSignIn() }.buttonStyle(.borderedProminent).accessibilityIdentifier("accountSignIn")
                     }
                 } else { LabeledContent("Signed in as", value: store.email) }
                 if store.signedIn && !store.localMode {

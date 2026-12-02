@@ -108,10 +108,12 @@ struct WeeklyReviewView: View {
                 })
             }
             #if os(macOS)
-            .sheet(item: $addingTo) { project in
+            .quickAddPresentation(isPresented: Binding(get: { addingTo != nil }, set: { if !$0 { addingTo = nil } })) {
+                if let project = addingTo {
                 TaskCapturePanel(text: $draft, declined: $declined, choices: $choices, prompt: "What is the next action for \(project.name)?",
                                  context: workspace.quickEntryContext(project: project.id), task: workspace.captureTask(project: project.id, date: nil),
-                                 submit: { submitNextAction(project) }, manualChoices: $manual)
+                                 submit: { submitNextAction(project) }, onClose: { addingTo = nil }, manualChoices: $manual)
+                }
             }
             #else
             .sheet(item: $addingTask) { template in
@@ -141,7 +143,7 @@ struct WeeklyReviewView: View {
             pageScroll
             footer
         }
-        .frame(minWidth: 520, idealWidth: 600, minHeight: 520, idealHeight: 680)
+        .frame(minWidth: 600, idealWidth: 600, minHeight: 520, idealHeight: 680)  // wide enough for the 560 pt Quick Add overlay
         .background(Color(nsColor: .windowBackgroundColor))
         #else
         NavigationStack {

@@ -195,20 +195,21 @@ struct CalendarView: View {
             withAnimation(layout) { page = page(containing: selected, mode: mode) }
             refocusCalendar()
         }
-        .sheet(isPresented: $quickAddVisible) {
-            TaskCapturePanel(text: Binding(get: { quickAdd }, set: { quickAdd = $0 }), declined: $declinedGroups, choices: $referenceChoices, prompt: "What needs to get done?", context: workspace.quickEntryContext(project: workspace.captureTask(date: selected).string("project_id")), task: workspace.captureTask(date: selected)) {
+        .quickAddPresentation(isPresented: $quickAddVisible) {
+            TaskCapturePanel(text: Binding(get: { quickAdd }, set: { quickAdd = $0 }), declined: $declinedGroups, choices: $referenceChoices, prompt: "What needs to get done?", context: workspace.quickEntryContext(project: workspace.captureTask(date: selected).string("project_id")), task: workspace.captureTask(date: selected), submit: {
                 if let id = workspace.add(quickAdd, date: selected, declined: declinedGroups, referenceChoices: referenceChoices, manual: workspace.quickAddManual) {
                     quickAdd = ""; workspace.quickAddManual = [:]; declinedGroups = []; referenceChoices = [:]
                     if !NSEvent.modifierFlags.contains(.command) { quickAddVisible = false; workspace.selection = [id] }
                 }
-            }
+            }, onClose: { quickAddVisible = false })
         }
         .onChange(of: workspace.quickAddFocusRequest, initial: true) { _, _ in
             if workspace.section == .calendar, workspace.consumeQuickAddRequest(destination: "calendar") { quickAddVisible = true }
         }
+        .onChange(of: quickAddVisible) { _, shown in if !shown { refocusCalendar() } }  // the overlay, unlike the sheet before it, does not hand focus back
         .onDisappear { quickAddVisible = false }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .escape], phases: .down) { press in
-            guard press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
+            guard !quickAddVisible, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
             // The native grid can retain focus at its collection rather than a cell.
             if mode == .month && gridNavigationActive { return monthGridKey(press, day: selected) }
             if mode == .month && press.key == .downArrow {
