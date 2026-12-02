@@ -364,6 +364,12 @@ struct TaskfoldCommands: Commands {
             Divider()
             Button(workspace.details.isShown ? "Hide Details" : "Show Details") { workspace.details.toggleFromToolbar() }.keyboardShortcut("i", modifiers: [.command, .option]).disabled(workspace.actionSelection.isEmpty && !workspace.details.isShown)
             Button(workspace.calendarDayPanel ? "Hide Day Panel" : "Show Day Panel") { workspace.calendarDayPanel.toggle() }.disabled(workspace.section != .calendar)
+            // The toolbar switcher is Day · Week · Month · Year; the rarer ranges live here.
+            Menu("Days in Calendar") {
+                ForEach([CalendarMode.threeDay, .fiveDay, .week], id: \.self) { mode in
+                    Toggle(mode == .week ? "7 Days (Week)" : mode.title, isOn: Binding(get: { workspace.calendarMode == mode }, set: { if $0 { workspace.calendarMode = mode } }))
+                }
+            }.disabled(workspace.section != .calendar)
             Divider()
             // ⌃⌘ rather than ⌥⌘: ⌥⌘1 to ⌥⌘4 already set a task's priority.
             ForEach(Array(TaskLayout.allCases.enumerated()), id: \.element) { index, layout in

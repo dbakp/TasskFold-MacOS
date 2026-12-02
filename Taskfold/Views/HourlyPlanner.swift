@@ -175,8 +175,8 @@ struct HourlyPlannerView: View {
         let ring = DayPlan.capacityRing(dayTasks, events: events, on: day, hours: hours, calendar: calendar)
         let tint = ring.isOver ? DS.Palette.caution : DS.Palette.accent
         let allDay = reading.allDay.count + reading.allDayEvents.count
+        // No date here: the toolbar title and the day panel already name the day. The row keeps the ring and its line.
         return HStack(spacing: DS.Space.m) {
-            Text(day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())).font(.system(size: 15, weight: .semibold))
             HStack(spacing: DS.Space.s) {
                 ZStack {
                     Circle().stroke(DS.Palette.surfaceSunken, lineWidth: 3)
@@ -411,6 +411,7 @@ struct HourlyPlannerView: View {
             PlannerBlockCard(block:block,width:width,scale:scale,maxLength:minutes-block.minute,
                 open:{open(block.task)},complete:{complete(block.task)},schedule:{choose(block.task)},
                 move:{delta in shift(block,minutes:delta)},resize:{delta in resize(block,minutes:delta)},
+                addEstimate:{_ = apply(block.task,fields:["duration_minutes":.number(30)],message:"Estimate: 30 min")},
                 removeTime:{_ = apply(block.task,fields:["due_time":.null,"time_zone":.null,"scheduled_at":.null,"due_date":.string(TaskPlanner.dayKey(day))],message:"Moved to all day")})
         case .event(let event):
             Button {showCalendar(event)} label: {
@@ -630,7 +631,9 @@ private struct PlannerBlockCard: View {
     let width: CGFloat, scale: CGFloat
     let maxLength: Double
     let open: () -> Void, complete: () -> Void, schedule: () -> Void
-    let move: (Int) -> Void, resize: (Int) -> Void, removeTime: () -> Void
+    let move: (Int) -> Void, resize: (Int) -> Void
+    let addEstimate: () -> Void
+    let removeTime: () -> Void
     @State private var resizing: CGFloat = 0
     var body: some View {
         // The shared time-grid block: solid project colour, exactly start and duration; an open-ended task is dashed.
@@ -641,7 +644,8 @@ private struct PlannerBlockCard: View {
         // A subtask block names its parent ("↳ Parent") where the project would be.
         let parentLine = store.parent(of: block.task.id).map { "↳ " + ($0.title.isEmpty ? "Untitled task" : $0.title) }
         TimeGridBlock(title: block.task.title, time: time, detail: block.end == nil ? "no estimate" : parentLine ?? project?.name,
-                      kind: block.end == nil ? .suggestion(hue) : .task(hue), height: height)
+                      kind: block.end == nil ? .suggestion(hue) : .task(hue), height: height,
+                      addEstimate: block.end == nil && TaskKind.mayComplete(block.task) ? addEstimate : nil)
         .frame(width: width, height: max(1, height), alignment: .topLeading)
         .contentShape(.rect).onTapGesture(perform: open)
         .overlay(alignment: .bottom) {
