@@ -133,7 +133,7 @@ struct TaskRowView: View, Equatable {
                 .accessibilityLabel("Subtasks of \(task.title)")
                 .accessibilityValue(workspace.expandedTasks.contains(task.id) ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("expand-" + task.id)
-            } else if card == nil, workspace.nestedRowsList { Color.clear.frame(width: DS.Space.l, height: 1) }
+            } else if card == nil, workspace.nestedListReservesDisclosure { Color.clear.frame(width: DS.Space.l, height: 1) }
 
             if TaskKind.mayComplete(task) {
             Button { workspace.complete(task) } label: {

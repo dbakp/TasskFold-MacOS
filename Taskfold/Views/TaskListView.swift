@@ -760,21 +760,30 @@ struct TaskListView: View {
                 .accessibilityIdentifier("quietDays-\(first)")
                 .selectionDisabled().listRowSeparator(.hidden)
     }
+    /// Today's own header repeats the title, so it appears (as "Planned") only under an Overdue group.
+    private func showsDayHeader(_ day: String) -> Bool {
+        guard scope == .today, day == Dates.day(Date()) else { return true }
+        return dayGroups.contains { $0.0 == "Overdue" && !$0.1.isEmpty }
+    }
     private func daySection(_ day: String, _ tasks: [Record], ring: TodayRing? = nil) -> some View {
-        Section {
+        let content = SwiftUI.Group {
             ForEach(workspace.visibleTasks(tasks)) { task in row(task).modifier(DayDragRow(task: task, day: day, orderProvider: { order })).tag(task.id).listRowSeparator(.hidden).listRowInsets(Self.rowInsets) }
                 .onMove { DayDropHandling(workspace: workspace, day: day, tasks: tasks).move(from: $0, to: $1) }
                 .onInsert(of: [.taskfoldTask]) { DayDropHandling(workspace: workspace, day: day, tasks: tasks).insert(at: $0, providers: $1) }
             DayEndRow(day: day, isEmpty: tasks.isEmpty).selectionDisabled().listRowSeparator(.hidden)
             if showsInlineAdd { InlineNewTaskRow { beginInlineAdd(day: day) }.selectionDisabled().listRowSeparator(.hidden) }
-        } header: { dayHeader(day, tasks, ring: ring) }
+        }
+        return SwiftUI.Group {
+            if showsDayHeader(day) { Section { content } header: { dayHeader(day, tasks, ring: ring) } }
+            else { Section { content } }
+        }
     }
     /// What a day header shows; the AppKit table also keys its measured height on it.
     private func dayHeaderText(_ day: String, _ tasks: [Record], ring: TodayRing?) -> (name: String, detail: String, open: Int) {
         let today = Dates.day(Date())
         let tomorrow = Dates.day(Calendar.current.date(byAdding: .day, value: 1, to: Date())!)
         let date = Dates.parse(day)
-        let name = day == today ? "Today" : day == tomorrow ? "Tomorrow" : date?.formatted(.dateTime.weekday(.wide)) ?? day
+        let name = day == today ? (scope == .today ? "Planned" : "Today") : day == tomorrow ? "Tomorrow" : date?.formatted(.dateTime.weekday(.wide)) ?? day
         let detail = date?.formatted(.dateTime.month(.abbreviated).day()) ?? ""
         let open = tasks.filter { TaskKind.mayComplete($0) && !$0.completed && !workspace.completing.contains($0.id) }.count
         return (name, detail, open)
@@ -923,7 +932,9 @@ struct TaskListView: View {
                     let day = group.0, tasks = group.1, ring = rings[day]
                     let text = dayHeaderText(day, tasks, ring: ring)
                     let dayOff = ring.map { DayPlan.isDayOff($0, hours: store.workingHours) } ?? false
-                    line("header:" + day, .header, token: "\(text.name)|\(text.detail)|\(text.open)|\(dayOff)|\(ring?.segments.isEmpty == false)") { dayHeader(day, tasks, ring: ring) }
+                    if showsDayHeader(day) {
+                        line("header:" + day, .header, token: "\(text.name)|\(text.detail)|\(text.open)|\(dayOff)|\(ring?.segments.isEmpty == false)") { dayHeader(day, tasks, ring: ring) }
+                    }
                     rows(tasks, day: day)
                     line("end:" + day, token: tasks.isEmpty ? "empty" : "") { DayEndRow(day: day, isEmpty: tasks.isEmpty) }
                     if showsInlineAdd { addRow(day) { beginInlineAdd(day: day) } }
@@ -1337,8 +1348,7 @@ private struct TodayFoldFlight: ViewModifier {
     }
 }
 
-/// "Overdue 1" in crimson, collapsible. "Reschedule…" appears on the right while the pointer is over the header (it stays
-/// reachable by VoiceOver and the Edit ▸ View menu).
+/// "Overdue 1" in crimson, collapsible. "Reschedule" sits on the right of the header, always visible.
 private struct OverdueHeader: View {
     var count: Int
     var collapsed: Bool
@@ -1360,9 +1370,9 @@ private struct OverdueHeader: View {
             .accessibilityIdentifier("overdueToggle")
             Spacer(minLength: 0)
             if let reschedule {
-                Button("Reschedule…", action: reschedule)
-                    .buttonStyle(.plain).font(DS.Font.taskMeta.weight(.medium)).foregroundStyle(DS.Palette.textSecondary)
-                    .opacity(hovering ? 1 : 0)
+                Button("Reschedule", action: reschedule)
+                    .buttonStyle(.plain).font(DS.Font.taskMeta.weight(.medium)).foregroundStyle(DS.Palette.dateOverdue)
+                    .pointerStyle(.link)
                     .help("Spread overdue tasks over your next working days")
                     .accessibilityIdentifier("rescheduleSmartly")
             }

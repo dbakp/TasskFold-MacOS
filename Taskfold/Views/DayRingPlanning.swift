@@ -39,17 +39,17 @@ struct TodayHero: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: DS.Space.xl) {
                 if showRing { ringView(preview) }
-                titleBlock
+                leading(hero: hero, fix: fix, previewing: preview != nil)
                 Spacer(minLength: DS.Space.l)
-                trailing(hero: hero, fix: fix, previewing: preview != nil, alignment: .trailing)
             }
-            // Large text: the figure and Plan wrap under the title instead of truncating.
+            .overlay(alignment: .topTrailing) { button(fix: fix).padding(.top, 4) }
+            // Large text: Plan wraps under the title block instead of truncating.
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 HStack(alignment: .center, spacing: DS.Space.xl) {
                     if showRing { ringView(preview) }
-                    titleBlock
+                    leading(hero: hero, fix: fix, previewing: preview != nil)
                 }
-                trailing(hero: hero, fix: fix, previewing: preview != nil, alignment: .leading)
+                button(fix: fix)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -93,7 +93,7 @@ struct TodayHero: View {
         return "\(title.isEmpty ? "Untitled task" : title), \(DayPlan.spoken(segment.minutes)), \(segment.done ? "done" : "open")"
     }
     private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title).font(DS.Font.heroTitle).foregroundStyle(DS.Palette.textPrimary).lineLimit(1)
                 .accessibilityAddTraits(.isHeader).accessibilityIdentifier("listTitle")
             Text(subtitle).font(DS.Font.dateLine).foregroundStyle(DS.Palette.textSecondary).monospacedDigit().lineLimit(1)
@@ -101,24 +101,28 @@ struct TodayHero: View {
         }
         .fixedSize()
     }
-    @ViewBuilder private func trailing(hero: DayHeroFigure, fix: [Record], previewing: Bool, alignment: HorizontalAlignment) -> some View {
-        VStack(alignment: alignment, spacing: 3) {
+    /// Title, date, then the one line that describes the ring (the hint until the first estimate, then the figure),
+    /// so ring, words and figure read as one unit.
+    @ViewBuilder private func leading(hero: DayHeroFigure, fix: [Record], previewing: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            titleBlock
             if hero.isEmpty && !previewing {
-                teachLine(alignment: alignment)
+                teachLine(alignment: .leading)
             } else {
-                (Text(hero.figure.lead).font(DS.Font.heroFigure).foregroundStyle(hero.figure.leadIsAlert ? DS.Palette.dateOverdue : DS.Palette.textPrimary)
-                 + Text(hero.figure.rest).font(DS.Font.heroFigureRest).foregroundStyle(DS.Palette.textSecondary))
-                    .lineLimit(1).fixedSize()
-                    .contentTransition(.numericText())
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(ring.accessibilityLabel(for: "Today", reportsOver: true) + (hero.meta.isEmpty || !ring.isOver ? "" : ". " + hero.meta))
-                    .accessibilityIdentifier("todayRing")
-                if !hero.meta.isEmpty {
-                    Text(hero.meta).font(DS.Font.heroMeta).foregroundStyle(DS.Palette.textSecondary).lineLimit(1).fixedSize()
-                        .accessibilityIdentifier(ring.isOver && !fix.isEmpty && !previewing ? "overflowSuggestion" : "todayRingDetail")
+                VStack(alignment: .leading, spacing: 1) {
+                    (Text(hero.figure.lead).font(DS.Font.heroFigure).foregroundStyle(hero.figure.leadIsAlert ? DS.Palette.dateOverdue : DS.Palette.textPrimary)
+                     + Text(hero.figure.rest).font(DS.Font.heroFigureRest).foregroundStyle(DS.Palette.textSecondary))
+                        .lineLimit(1).fixedSize()
+                        .contentTransition(.numericText())
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(ring.accessibilityLabel(for: "Today", reportsOver: true) + (hero.meta.isEmpty || !ring.isOver ? "" : ". " + hero.meta))
+                        .accessibilityIdentifier("todayRing")
+                    if !hero.meta.isEmpty {
+                        Text(hero.meta).font(DS.Font.heroMeta).foregroundStyle(DS.Palette.textSecondary).lineLimit(1).fixedSize()
+                            .accessibilityIdentifier(ring.isOver && !fix.isEmpty && !previewing ? "overflowSuggestion" : "todayRingDetail")
+                    }
                 }
             }
-            button(fix: fix).padding(.top, 3)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hero)
     }
@@ -127,21 +131,18 @@ struct TodayHero: View {
         let chip = Text("30m").font(DS.Font.heroMeta).foregroundStyle(DS.Palette.textPrimary)
             .padding(.horizontal, 8).frame(height: 22).background(DS.Palette.chipFill, in: Capsule())
         ViewThatFits(in: .horizontal) {
-            VStack(alignment: alignment, spacing: 4) {
-                HStack(spacing: 5) { Text("Add estimates like"); chip; Text("or drag a task") }
-                Text("onto the ring to see your day fill up.")
-            }
-            .fixedSize()
+            HStack(spacing: 5) { Text("No estimates yet \u{2014} add"); chip; Text("to a task, or drag one onto the ring.") }
+                .fixedSize()
             // Window sizing measures this fallback at zero width, where it wrapped and hyphenated letter by letter
             // (about 110 ms on every visit to Today). It is never shown narrower than the floor.
             MinimumProposalWidth(width: TodayHero.teachFloor) {
-                Text("Add estimates like 30m or drag a task onto the ring to see your day fill up.")
-                    .multilineTextAlignment(alignment == .trailing ? .trailing : .leading).fixedSize(horizontal: false, vertical: true)
+                Text("No estimates yet \u{2014} add 30m to a task, or drag one onto the ring.")
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(DS.Font.heroMeta).foregroundStyle(DS.Palette.textSecondary)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("No estimates yet. Add estimates like 30m, or drag a task onto the ring to see your day fill up.")
+        .accessibilityLabel("No estimates yet. Add 30m to a task, or drag one onto the ring to see your day fill up.")
         .accessibilityIdentifier("todayRing")
     }
     @ViewBuilder private func button(fix: [Record]) -> some View {
@@ -160,10 +161,16 @@ struct TodayHero: View {
             }
         }
     }
+    /// A small bordered capsule ("Plan ⌘P"), aligned with the title row.
     private func textButton(_ title: String, shortcut: String? = nil, identifier: String, hint: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title + (shortcut.map { " " + $0 } ?? "")).font(DS.Font.sectionHeader).foregroundStyle(Color.brandCrimson)
-                .frame(minHeight: 22).contentShape(.rect)
+            HStack(spacing: 5) {
+                Text(title).font(DS.Font.taskMeta.weight(.medium)).foregroundStyle(DS.Palette.textPrimary)
+                if let shortcut { Text(shortcut).font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textSecondary) }
+            }
+            .padding(.horizontal, 10).frame(height: 24)
+            .overlay(Capsule().strokeBorder(DS.Palette.separator, lineWidth: 1))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain).pointerStyle(.link)
         .accessibilityLabel(title)

@@ -157,7 +157,7 @@ enum TaskListEngine {
         let steps = workspace.rowIndent(task)
         if !workspace.hierarchyFilter && !workspace.independentWorkRow(task) && steps > 0 { indent = CGFloat(min(steps, 5)) * 24 - 10 }
         if workspace.canExpandTask(task) { disclosure = workspace.expandedTasks.contains(task.id) }
-        else if workspace.nestedRowsList { reservesDisclosure = true }
+        else if workspace.nestedListReservesDisclosure { reservesDisclosure = true }
         let mixes: Bool = { switch context.scope { case .project, .inbox: return false; default: return true } }()
         if mixes {
             if let project { dot = AKPalette.hue(DS.Palette.project(project)); dotHelp = project.name }
