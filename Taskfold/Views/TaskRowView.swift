@@ -118,7 +118,7 @@ struct TaskRowView: View, Equatable {
         let notePreview = fullReading?.text ?? store.taskNotePreview(task)
         let titleLinks = Linkify.reading(task.title), previewLinks = fullReading ?? Linkify.reading(notePreview)
         HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
-            if card == nil, !inInspector, !workspace.hierarchyFilter && !workspace.independentWorkRow(task) && indentSteps > 0 { Color.clear.frame(width: CGFloat(min(indentSteps, 5)) * 24 - 10, height: 1) /* indent geometry: depth steps, not spacing */.accessibilityHidden(true) }
+            if card == nil, !inInspector, !workspace.hierarchyFilter && (workspace.nestedRowsList || !workspace.independentWorkRow(task)) && indentSteps > 0 { Color.clear.frame(width: CGFloat(min(indentSteps, 5)) * 24 - 10, height: 1) /* indent geometry: depth steps, not spacing */.accessibilityHidden(true) }
             if inInspector {
                 // A child row carries no disclosure triangle; its own children are one tap away.
             } else if workspace.canExpandTask(task) {
@@ -221,7 +221,7 @@ struct TaskRowView: View, Equatable {
                 if let line = childParentLine {
                     Text(line).font(DS.Font.taskMeta).foregroundStyle(isSelected ? selectedForeground.opacity(0.9) : DS.Palette.textSecondary).lineLimit(1)
                         .accessibilityIdentifier("parentLine-" + task.id)
-                } else if !inInspector, workspace.section == .assigned || workspace.hierarchyPresentation, let parent = workspace.parentTitle(task.id) {
+                } else if !inInspector, !workspace.nestedRowsList, workspace.section == .assigned || workspace.hierarchyPresentation, let parent = workspace.parentTitle(task.id) {
                     Text(parent).font(DS.Font.taskMeta).foregroundStyle(isSelected ? selectedForeground.opacity(0.9) : DS.Palette.textSecondary).lineLimit(1)
                 }
                 if !listRow || narrow, hasMetadata(planning) {

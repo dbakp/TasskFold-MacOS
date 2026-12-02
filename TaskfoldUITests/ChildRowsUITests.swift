@@ -141,10 +141,17 @@ final class ChildRowsUITests: XCTestCase {
         let app = launch(); defer { app.terminate() }
         select(app, parent)
         element(app, "taskComplete").click()
-        XCTAssertTrue(app.buttons["reopen-" + venue].waitForExistence(timeout: 6), "Completing the parent completed its children\n" + app.debugDescription)
-        XCTAssertTrue(app.buttons["reopen-" + invite].exists)
+        // The completed parent leaves the project list, so its details popover closes; the Completed list shows what finished.
+        app.typeKey(.escape, modifierFlags: [])
+        app.outlines["Sidebar"].staticTexts["Completed"].firstMatch.click()
+        XCTAssertTrue(app.staticTexts["title-" + venue].waitForExistence(timeout: 8), "Completing the parent completed its children\n" + app.debugDescription)
+        XCTAssertTrue(app.staticTexts["title-" + invite].exists)
         app.typeKey("z", modifierFlags: .command)
-        XCTAssertTrue(app.buttons["complete-" + venue].waitForExistence(timeout: 6), "One Undo reopens the parent and every child")
+        app.outlines["Sidebar"].staticTexts["Q4 offsite"].firstMatch.click()
+        let toggle = app.buttons["expand-" + parent]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8), "One Undo reopens the parent")
+        toggle.click()
+        XCTAssertTrue(app.buttons["complete-" + venue].waitForExistence(timeout: 6), "One Undo reopens every child")
         XCTAssertTrue(app.buttons["complete-" + invite].exists)
     }
 
