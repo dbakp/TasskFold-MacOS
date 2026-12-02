@@ -46,9 +46,9 @@ struct GlobalQuickAddView: View {
     let added: (_ keepOpen: Bool) -> Void
     var body: some View {
         ZStack {
-            TaskCapturePanel(text: $draft.text, declined: $draft.declined, choices: $draft.choices, prompt: "Add to Inbox — try “Call Sam tomorrow at 4pm p1”",
+            TaskCapturePanel(text: $draft.text, declined: $draft.declined, choices: $draft.choices, prompt: TaskCapturePanel.teachingPrompt,
                              context: workspace.quickEntryContext(), task: workspace.captureTask(date: nil, scope: .inbox), submit: submit,
-                             onClose: close, manualChoices: $draft.manual, hint: "⏎ Add · ⌘⏎ Add another")
+                             onClose: close, manualChoices: $draft.manual)
                 .id(draft.generation)
                 .opacity(draft.confirmation == nil ? 1 : 0)
                 .allowsHitTesting(draft.confirmation == nil)

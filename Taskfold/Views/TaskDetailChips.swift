@@ -18,6 +18,8 @@ struct ChipLabel: View {
     var trailingInset: CGFloat = 0
     /// For an icon-only chip inside a Menu: the glyph carries the label, since macOS 27 drops a menu whose label has nothing accessible.
     var iconLabel: String? = nil
+    /// An unset chip draws a solid hairline outline and regular weight (Quick Add's ghost buttons) instead of the dashed outline.
+    var solidGhost = false
     var body: some View {
         HStack(spacing: DS.Space.xs) {
             if let iconLabel { Image(systemName: icon).font(DS.Font.chip).accessibilityLabel(iconLabel) }
@@ -26,11 +28,11 @@ struct ChipLabel: View {
             if let trailingIcon { Image(systemName: trailingIcon).font(DS.Font.badge).accessibilityHidden(true) }
         }
         // One chip style with iOS (design review round 2): a filled capsule, semibold and tabular; unset is a dashed outline.
-        .font(DS.Font.chip.weight(.semibold)).monospacedDigit()
+        .font(DS.Font.chip.weight(solidGhost && tint == nil ? .regular : .semibold)).monospacedDigit()
         .padding(.leading, 10).padding(.trailing, 10 + trailingInset).frame(minHeight: 26)
         .foregroundStyle(tint ?? DS.Palette.textSecondary)
         .background(Capsule().fill((tint ?? .clear).opacity(0.1)))
-        .overlay { if tint == nil { Capsule().strokeBorder(DS.Palette.textTertiary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) } }
+        .overlay { if tint == nil { if solidGhost { Capsule().strokeBorder(DS.Palette.separator, lineWidth: 1) } else { Capsule().strokeBorder(DS.Palette.textTertiary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) } } }
         .contentShape(Capsule())
     }
 }
@@ -41,11 +43,12 @@ struct PropertyChip: View {
     var tint: Color? = nil
     var trailingIcon: String? = nil
     var trailingInset: CGFloat = 0
+    var solidGhost = false
     let accessibility: String
     let identifier: String
     let action: () -> Void
     var body: some View {
-        Button(action: action) { ChipLabel(icon: icon, text: text, tint: tint, trailingIcon: trailingIcon, trailingInset: trailingInset) }
+        Button(action: action) { ChipLabel(icon: icon, text: text, tint: tint, trailingIcon: trailingIcon, trailingInset: trailingInset, solidGhost: solidGhost) }
             .buttonStyle(.plain).pointerStyle(.link)
             .accessibilityLabel(accessibility)
             .accessibilityIdentifier(identifier)

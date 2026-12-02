@@ -16,7 +16,27 @@ struct TaskCapturePanel: View {
     @Binding var text: String
     @Binding var declined: Set<String>
     @Binding var choices: [String: String]
-    @State private var titleSelection: TextSelection?
+    /// The title as typed. Keystrokes stay in this panel and reach `text` (the shared `Workspace.quickAdd`) after a short pause,
+    /// on submit and on close: every write to the shared draft re-rendered the whole window, which stalled fast typing.
+    /// `nil` means "show `text`", so a draft restored by the window opens correctly.
+    @State private var draftText: String?
+    @State private var flushTask: Task<Void, Never>?
+    private var field: String { draftText ?? text }
+    private var fieldBinding: Binding<String> { Binding(get: { field }, set: { draftText = $0 }) }
+    private func flushDraft() { flushTask?.cancel(); if let draftText, draftText != text { text = draftText } }
+    private func scheduleFlush() {
+        flushTask?.cancel()
+        flushTask = Task { try? await Task.sleep(for: .milliseconds(200)); if !Task.isCancelled { flushDraft() } }
+    }
+    /// The AppKit field editor of the title: caret reads and writes go straight to it, never through a SwiftUI selection.
+    private func fieldEditor() -> NSTextView? {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor else { return nil }
+        return editor
+    }
+    private func placeCaret(_ utf16: Int) {
+        guard let editor = fieldEditor(), editor.string == field else { return }
+        editor.setSelectedRange(NSRange(location: min(utf16, (editor.string as NSString).length), length: 0))
+    }
     @State private var openChip: DetailChip?
     @State private var repeatExpanded = false
     let prompt: String
@@ -48,11 +68,14 @@ struct TaskCapturePanel: View {
     /// Parser groups that a set of manual choices has taken over. Shared with `Workspace.add` so the saved task matches the preview.
     static func supersededGroups(_ manual: [String: JSON]) -> Set<String> { Set(manual.keys.compactMap { supersedes[$0] }) }
 
+    /// The one placeholder, in the app and in the global panel. It teaches the typed syntax; the destination is in the footer.
+    static let teachingPrompt = "New task — try “Call Sam tomorrow 3pm p1”"
+
     // MARK: State
 
     private var manual: [String: JSON] { manualChoices?.wrappedValue ?? workspace.quickAddManual }
     private func setManual(_ value: [String: JSON]) { if let manualChoices { manualChoices.wrappedValue = value } else { workspace.quickAddManual = value } }
-    private func close() { if let onClose { onClose() } else { dismiss() } }
+    private func close() { flushDraft(); if let onClose { onClose() } else { dismiss() } }
     private var baseTask: Record { var base = task; for (field, value) in manual { base[field] = value }; return base }
     private var parseContext: QuickEntryContext {
         var c = context.choosingReferences(choices)
@@ -60,7 +83,7 @@ struct TaskCapturePanel: View {
         return c
     }
     private var disabledGroups: Set<String> { declined.union(Self.supersededGroups(manual)) }
-    private var parsedNow: QuickEntry { QuickEntry(text, disabled: disabledGroups, context: parseContext, task: baseTask) }
+    private var parsedNow: QuickEntry { QuickEntry(field, disabled: disabledGroups, context: parseContext, task: baseTask) }
     private var effectiveNow: Record { parsedNow.fieldPreview(to: baseTask) }
     /// "at Home" asks the iPhone for its place called Home (D3). Only the name and direction sync; the Mac has no places.
     private func typedPlace(_ parsed: QuickEntry) -> QuickPlaceRequest? {
@@ -122,18 +145,21 @@ struct TaskCapturePanel: View {
         }
         .onAppear {
             workspaceBinding = WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration); focused = true; placeNames = LocationPlaceRequest.knownNames(in: store.rows("tasks"))
-            if !workspace.quickAddPrefilled, QuickAddDraftNotice.isRestored(openingText: text) { restoredDraft = text }
+            if !workspace.quickAddPrefilled, QuickAddDraftNotice.isRestored(openingText: field) { restoredDraft = field }
             workspace.quickAddPrefilled = false
             installSelectAll()
         }
         .task(id: parsed.updates["project_id"]?.text ?? manual["project_id"]?.text ?? context.currentProject) { _ = try? await store.refreshProjectMembers(parsed.updates["project_id"]?.text ?? manual["project_id"]?.text ?? context.currentProject) }
         .onExitCommand { close() }
-        .onChange(of: text) { _, value in
+        .onChange(of: field) { _, value in
             if value.isEmpty { declined = [] }
             if value != restoredDraft { restoredDraft = nil }
+            scheduleFlush()
         }
+        .onChange(of: text) { _, value in if let draftText, draftText != value { self.draftText = value } }
         .onDisappear {
-            if text.isEmpty { setManual([:]) }
+            flushDraft()
+            if field.isEmpty { setManual([:]) }
             if let selectAllMonitor { NSEvent.removeMonitor(selectAllMonitor) }; selectAllMonitor = nil
         }
     }
@@ -142,7 +168,7 @@ struct TaskCapturePanel: View {
         HStack(spacing: DS.Space.xs) {
             Text("Draft restored ·").font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textSecondary)
             Button("Clear") {
-                text = ""; declined = []; choices = [:]; setManual([:]); restoredDraft = nil; focused = true
+                draftText = ""; text = ""; declined = []; choices = [:]; setManual([:]); restoredDraft = nil; focused = true
             }.buttonStyle(.plain).font(DS.Font.taskMeta).foregroundStyle(DS.Palette.accent).pointerStyle(.link).accessibilityIdentifier("quickAddClearDraft")
         }.accessibilityElement(children: .contain).accessibilityIdentifier("quickAddDraftRestored")
     }
@@ -160,7 +186,8 @@ struct TaskCapturePanel: View {
     }
     private func brainDump(_ effective: Record) {
         // The composer closes first, so the Brain dump sheet is presented by the window itself.
-        let draft = text, project = effective.string("project_id")
+        flushDraft()
+        let draft = field, project = effective.string("project_id")
         close()
         DispatchQueue.main.async { workspace.openBrainDump(project: project, text: draft) }
     }
@@ -188,17 +215,21 @@ struct TaskCapturePanel: View {
     private func titleField(_ parsed: QuickEntry, effective: Record, dateTint: Color) -> some View {
         let priority = effective.priority
         let ring = priority < 4 ? DS.Palette.priority(priority) : DS.Palette.textSecondary
-        let spans = QuickAddHighlight.spans(in: text, tokens: parsed.tokens + placeTokens(parsed)) { QuickEntryChips.tint(for: $0, date: dateTint) }
+        let spans = QuickAddHighlight.spans(in: field, tokens: parsed.tokens + placeTokens(parsed)) { QuickEntryChips.tint(for: $0, date: dateTint) }
         return HStack(alignment: .top, spacing: DS.Space.m) {
             Circle().strokeBorder(ring, lineWidth: 1.5).background(ring.opacity(priority < 4 ? 0.15 : 0), in: .circle)
                 .frame(width: DS.Size.checkbox, height: DS.Size.checkbox).padding(.top, 2)
                 .accessibilityHidden(true)
-            TextField(prompt, text: $text, selection: $titleSelection, axis: .vertical)
+            TextField(Self.teachingPrompt, text: fieldBinding, axis: .vertical)
                 .font(.system(size: 17) /* the capture field is the title: 17 pt by design */).lineLimit(1...6).textFieldStyle(.plain)
                 .focused($focused).accessibilityIdentifier("quickAdd")
-                .overlay { QuickAddHighlightOverlay(text: text, spans: spans).allowsHitTesting(false).accessibilityHidden(true) }
+                .autocorrectionDisabled()
+                .textContentType(nil)
+                .background(QuickAddFieldQuieter(focused: focused))
+                .overlay { QuickAddHighlightOverlay(text: field, spans: spans).allowsHitTesting(false).accessibilityHidden(true) }
         }
-        .referenceCompletions(text: $text, selection: $titleSelection, choices: $choices, declined: $declined, context: parseContext, focused: focused, task: baseTask, onChoose: { focused = true }, submit: submitInWorkspace, submitsFromKeyboard: true)
+        .referenceCompletions(text: fieldBinding, selection: .constant(nil), choices: $choices, declined: $declined, context: parseContext, focused: focused, task: baseTask, onChoose: { focused = true }, submit: submitInWorkspace, submitsFromKeyboard: true,
+                             fieldSelection: { fieldEditor()?.selectedRange() }, placeCaret: { placeCaret($0) })
     }
 
     // MARK: Property chips
@@ -217,8 +248,8 @@ struct TaskCapturePanel: View {
         let manualReminders = ReminderSpec.rows(baseTask).compactMap { ReminderSpec(row: $0) }.filter(\.enabled).count
         let hasReminder = manualReminders > 0 || others.contains { $0.group.hasPrefix("reminder_specs") }
         return QuickEntryChipLayout(spacing: DS.Space.s) {
-            if effective.due != nil || effective["is_recurring"].flag { dateChip(parsed, effective) }
-            if effective.priority < 4 { priorityChip(parsed, effective) }
+            dateChip(parsed, effective)
+            priorityChip(parsed, effective)
             labelChips(parsed)
             if manualReminders > 0 { remindersChip(effective) }
             deadlineChip(effective)
@@ -278,12 +309,12 @@ struct TaskCapturePanel: View {
         let focusedHere = focusedChip == identifier
         let tokens = parsedTokens
         return ZStack(alignment: .trailing) {
-            PropertyChip(icon: icon, text: text, tint: tint, trailingIcon: trailingIcon, trailingInset: CGFloat(declines.count) * (Self.declineSize + DS.Space.xxs),
+            PropertyChip(icon: icon, text: text, tint: tint, trailingIcon: trailingIcon, trailingInset: CGFloat(declines.count) * (Self.declineSize + DS.Space.xxs), solidGhost: true,
                          accessibility: accessibility, identifier: identifier, action: action)
             if !declines.isEmpty {
                 HStack(spacing: DS.Space.xxs) {
                     ForEach(declines) { item in
-                        Button(action: item.action) {
+                        Button(action: { item.action(); resumeDraftFromChip() }) {
                             Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: Self.declineSize, height: Self.declineSize) // exact optical size for the glyph
                                 .background((tint ?? DS.Palette.textSecondary).opacity(0.14), in: .circle)
                         }
@@ -356,7 +387,8 @@ struct TaskCapturePanel: View {
         let entries = tokens.map { LabelEntry(name: $0.label, tint: DS.Palette.label, token: $0) }
             + chosen.map { LabelEntry(name: $0.name, tint: Color.project($0.string("color")), label: $0) }
         // Positional identity keeps the first chip, and the popover anchored to it, alive while labels are toggled.
-        ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+        // With no labels the same slot shows the ghost "Labels" button.
+        ForEach(Array((entries.isEmpty ? [LabelEntry()] : entries).enumerated()), id: \.offset) { index, entry in
             let chip = quickChip(icon: entry.name == nil ? "tag" : "tag.fill", text: entry.name ?? "Labels", tint: entry.tint,
                                  accessibility: entry.name.map { "Label, \($0)" } ?? "Add labels", identifier: index == 0 ? "quickChipLabels" : "quickChipLabels-\(index)",
                                  declines: labelDeclines(entry), parsedTokens: entry.token.map { [$0] } ?? []) { openChip = .label("") }
@@ -397,18 +429,16 @@ struct TaskCapturePanel: View {
 
     private func moreMenu(_ effective: Record) -> some View {
         Menu {
-            if effective.due == nil { Button("Date", systemImage: "calendar") { openChip = .date } }
-            if effective.priority == 4 { Button("Priority", systemImage: "flag") { openChip = .priority } }
-            Button("Labels", systemImage: "tag") { openChip = .label("") }
             Button("Reminder", systemImage: "bell") { openChip = .reminders }
             if effective.deadline == nil { Button("Deadline", systemImage: "flag.checkered") { setField("deadline_date", .string(Dates.day(Date()))); DispatchQueue.main.async { openChip = .deadline } } }
             if effective.durationMinutes == nil { Button("Estimate", systemImage: "hourglass") { setField("duration_minutes", .number(30)); DispatchQueue.main.async { openChip = .estimate } } }
             if !effective["is_recurring"].flag { Button("Repeat", systemImage: "repeat") { repeatExpanded = true; openChip = .date } }
         } label: {
-            Image(systemName: "plus").font(DS.Font.chip).foregroundStyle(DS.Palette.textSecondary).frame(width: 22, height: 22).contentShape(.rect)
+            Image(systemName: "ellipsis").font(DS.Font.chip.weight(.semibold)).foregroundStyle(DS.Palette.textSecondary).padding(.horizontal, 8).frame(minHeight: 26).contentShape(.rect)
+                .overlay(Capsule().strokeBorder(DS.Palette.separator, lineWidth: 1))
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(DS.Palette.textSecondary)
-        .help("Add a date, priority, labels, a reminder…").accessibilityLabel("Add property").accessibilityIdentifier("quickChipMore")
+        .help("More: reminder, deadline, estimate, repeat").accessibilityLabel("Add property").accessibilityIdentifier("quickChipMore")
     }
     private func setField(_ field: String, _ value: JSON) {
         var record = effectiveNow
@@ -448,24 +478,32 @@ struct TaskCapturePanel: View {
                 })
             }
             Spacer()
-            Text(hint ?? "⏎ Add · ⌘⏎ Add another").font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textTertiary).lineLimit(1).accessibilityIdentifier("quickAddHint")
+            HStack(spacing: DS.Space.xs) {
+                ForEach(["⌘", "⏎"], id: \.self) { key in
+                    Text(key).font(.system(size: 11, weight: .medium)).foregroundStyle(DS.Palette.textSecondary).frame(minWidth: 18, minHeight: 18)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(DS.Palette.textTertiary, lineWidth: 0.75))
+                }
+                Text("Add another").font(.system(size: 12)).foregroundStyle(DS.Palette.textSecondary)
+            }
+            .lineLimit(1).accessibilityElement(children: .ignore).accessibilityLabel("Command Return adds and keeps this open").accessibilityIdentifier("quickAddHint")
             Button("Add", action: submitInWorkspace).buttonStyle(.borderedProminent).tint(Color(brand: Brand.crimsonFill))
                 .keyboardShortcut(.defaultAction).disabled(!canAdd).accessibilityIdentifier("quickAddSubmit")
         }
     }
 
     private func resumeDraftFromChip() {
-        let draft = text
+        let draft = field
         focused = true
         // AppKit selects the entire field when it becomes first responder again.
         // Restore an insertion point after that update so typing keeps the draft.
         DispatchQueue.main.async {
-            guard focused, text == draft else { return }
-            titleSelection = TextSelection(insertionPoint: text.endIndex)
+            guard focused, field == draft else { return }
+            placeCaret((draft as NSString).length)
         }
     }
 
     private func submitInWorkspace() {
+        flushDraft()
         guard workspaceBinding?.matches(account: store.userID, generation: store.workspaceGeneration) == true else { store.error = "The workspace changed. Close this capture and open it in the current workspace."; return }
         submit()
     }
@@ -481,8 +519,29 @@ struct QuickAddCaptureHost: View {
     @State private var choices = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--quick-add-place=") }
         .map { [QuickPlaceRequest.acceptKey: String($0.dropFirst("--quick-add-place=".count))] } ?? [:]
     var body: some View {
-        TaskCapturePanel(text: $text, declined: $declined, choices: $choices, prompt: "Add a task for today — try “Call Sam at 4pm p1 #calls”",
+        TaskCapturePanel(text: $text, declined: $declined, choices: $choices, prompt: TaskCapturePanel.teachingPrompt,
                          context: workspace.quickEntryContext(), task: workspace.captureTask(date: Date()), submit: {})
     }
 }
 #endif
+
+/// Turns off macOS AutoFill and text completion on the Quick Add title field. The field editor is a shared `NSTextView`;
+/// with a contact-card AutoFill type or completion on, typing a name such as "#Home" can offer an address from the user's
+/// own contact card. This panel has no use for either, so both are cleared whenever the field gets focus or changes.
+struct QuickAddFieldQuieter: NSViewRepresentable {
+    var focused: Bool
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async {
+            guard let editor = view.window?.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+            Self.quiet(editor)
+        }
+    }
+    static func quiet(_ editor: NSTextView) {
+        editor.isAutomaticTextCompletionEnabled = false
+        editor.contentType = nil
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticDataDetectionEnabled = false
+        editor.isAutomaticLinkDetectionEnabled = false
+    }
+}

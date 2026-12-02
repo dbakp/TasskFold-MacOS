@@ -1213,7 +1213,10 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10))
         app.typeKey("n", modifierFlags: .command)
         XCTAssertTrue(app.textFields["quickAdd"].waitForExistence(timeout: 5))
-        // Unset properties are not shown as empty chips any more; "+" offers them (it is a menu, so match any element type).
+        // The property bar always shows ghost Date / Priority / Labels buttons and "⋯" (a menu, so match any element type).
+        XCTAssertTrue(app.buttons["quickChipDate"].exists)
+        XCTAssertTrue(app.buttons["quickChipPriority"].exists)
+        XCTAssertTrue(app.buttons["quickChipLabels"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["quickChipMore"].firstMatch.exists)
         app.typeText("Chip capture p1")
         XCTAssertTrue(app.buttons["decline-priority"].waitForExistence(timeout: 5))
