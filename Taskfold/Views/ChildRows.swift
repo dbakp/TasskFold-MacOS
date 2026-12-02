@@ -6,6 +6,8 @@ import AppKit
 
 // MARK: - Workspace
 
+@MainActor private enum ParentedTaskMemo { static var revision = -1; static var count = -1; static var project = "*"; static var value = false }
+
 extension Workspace {
     /// Project and Inbox lists in List layout nest children under their parent. Boards, Today, Upcoming, Calendar, labels,
     /// filters and search stay flat (a child shows a "↳ Parent" line there).
@@ -14,6 +16,22 @@ extension Workspace {
         switch section { case .inbox, .project: break; default: return false }
         guard let scope = section.scope else { return false }
         return TaskLayout.resolved(store.viewValue(scope, field: "layout", fallback: .string("list")).text, for: scope) == .list
+    }
+
+    /// A nested list keeps a disclosure column for alignment only while a task in that list has children; otherwise its rows start
+    /// at the same x as Today's (the Inbox check sat 24 pt, and its title 9 pt, further right).
+    var nestedListReservesDisclosure: Bool {
+        guard nestedRowsList else { return false }
+        let revision = store.taskRevision
+        let project: String
+        switch section { case .inbox: project = ""; case .project(let id): project = id; default: return false }
+        if ParentedTaskMemo.revision != revision || ParentedTaskMemo.count != store.tasks.count || ParentedTaskMemo.project != project {
+            ParentedTaskMemo.value = store.tasks.contains { $0.string("project_id") == project && !store.children(of: $0.id).isEmpty }
+            ParentedTaskMemo.revision = revision
+            ParentedTaskMemo.count = store.tasks.count
+            ParentedTaskMemo.project = project
+        }
+        return ParentedTaskMemo.value
     }
 
     /// The row's indentation steps in a nested list; zero everywhere else.
