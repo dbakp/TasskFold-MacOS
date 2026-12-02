@@ -1494,7 +1494,7 @@ final class TaskfoldMacUITests: XCTestCase {
 
     @MainActor func testAccountLoginAndTodoistAreReachableFromSidebar() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture"]; app.launch()
-        // Local mode: the sidebar foot is a "Not synced" card whose Sign In… opens the sign-in screen (it replaced the sidebar account menu).
+        // Local mode: the sidebar foot is a one-row "On this Mac" footer whose Sign In… opens the sign-in screen (it replaced the sidebar account menu).
         XCTAssertTrue(app.descendants(matching: .any)["localSignInCard"].waitForExistence(timeout: 10), app.debugDescription)
         let sidebarSignIn = app.buttons["sidebarSignIn"]
         XCTAssertTrue(sidebarSignIn.waitForExistence(timeout: 5)); sidebarSignIn.click()

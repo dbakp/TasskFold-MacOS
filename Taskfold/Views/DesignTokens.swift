@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreText
 import AppKit
 
 /// Design tokens for the Mac app. The names match the iOS app; see docs/DESIGN_TOKENS.md.
@@ -28,6 +29,15 @@ enum DS {
     /// Dynamic Type text styles by role (Mac column). Screen titles are Fraunces SemiBold; other display text is
     /// SF Pro Expanded semibold; rows and controls stay SF. Every time and count is tabular.
     enum Font {
+        /// Registers the bundled Fraunces files for this process. `ATSApplicationFontsPath` normally does it, but a bundle that
+        /// ships the fonts in a subfolder, or a launch that loads them late, would otherwise render titles in SF. Call at launch.
+        static func registerBundledFonts() {
+            let urls = (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? []) + (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? [])
+            for url in urls where url.lastPathComponent.hasPrefix("Fraunces") {
+                // Already registered (by ATS) is not an error worth reporting.
+                CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+            }
+        }
         /// PostScript names of the bundled static Fraunces instances (Taskfold/Resources/Fonts, SIL OFL 1.1, see
         /// Fraunces-OFL.txt): wght 600, SOFT 0, WONK 0; opsz 72 for display sizes, opsz 24 for title2-size titles.
         static let displayTitleFace = "Fraunces-SemiBold"

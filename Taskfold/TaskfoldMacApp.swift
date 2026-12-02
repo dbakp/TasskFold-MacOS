@@ -13,6 +13,7 @@ struct TaskfoldMacApp: App {
     private var tint: Color { Color.adaptiveAccent(accent) }
 
     init() {
+        DS.Font.registerBundledFonts()
         #if DEBUG
         // Fixture launches are force-quit by the test runner, which leaves window-restoration state that can
         // restore "no windows" on the next launch. Ignore it for fixtures so every test starts with a window.
