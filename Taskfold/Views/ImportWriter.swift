@@ -7,8 +7,9 @@ import Foundation
 
 struct ImportWrite {
     var mutations: [Mutation]
-    /// Tasks and subtasks created.
+    /// Top-level tasks created; subtasks are counted apart.
     var tasksAdded: Int
+    var subtasksAdded = 0
     var projectsAdded: Int
 }
 
@@ -88,7 +89,7 @@ enum ImportWriter {
         }
 
         // Tasks, parents first.
-        var tasksAdded = 0
+        var tasksAdded = 0, subtasksAdded = 0
         var rows: [ImportSourceKey: Record] = [:]
         var childCount: [String: Int] = [:]
         for row in existing.tasks { let parent = row.string("parent_id"); if !parent.isEmpty { childCount[parent, default: 0] += 1 } }
@@ -142,7 +143,7 @@ enum ImportWriter {
             } else if item.planning == .someday { someday.append(id) }
             else if item.planning == .evening { evening.append(id) }
             rows[item.key] = row
-            tasksAdded += 1
+            if item.isSubtask { subtasksAdded += 1 } else { tasksAdded += 1 }
             changes.append(Mutation(table: "tasks", recordID: id, method: "POST", fields: row.fields, insertOnly: true))
         }
 
@@ -157,7 +158,7 @@ enum ImportWriter {
         planning(Planning.somedayKey, add: someday)
         planning(Planning.eveningKey(today), add: evening)
 
-        return ImportWrite(mutations: changes, tasksAdded: tasksAdded, projectsAdded: projectsAdded)
+        return ImportWrite(mutations: changes, tasksAdded: tasksAdded, subtasksAdded: subtasksAdded, projectsAdded: projectsAdded)
     }
 
     private static func createdStamp(_ value: String?, fallback: Date, formatter: ISO8601DateFormatter) -> String {
