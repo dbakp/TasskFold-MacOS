@@ -66,6 +66,10 @@ enum Briefing {
         /// Meetings and free time. Nil with no calendar and no working hours.
         var agenda: Line?
         var plan: Line
+        /// The ring's figures the lines were written from: estimated minutes, free minutes (nil without working hours) and the overrun.
+        var plannedMinutes: Int
+        var freeMinutes: Int?
+        var overMinutes: Int
         var drop: Drop?
         var action: Action
         /// The whole card as one VoiceOver group. The buttons stay separate elements.
@@ -161,11 +165,16 @@ enum Briefing {
         // Only today's events count, however many the caller loaded.
         let bounds = calendar.dateInterval(of: .day, for: inputs.now)
         let events = inputs.calendarConnected ? inputs.events.filter { event in bounds.map { event.end > $0.start && event.start < $0.end } ?? true } : []
-        let totals = DayPlan.totals(inputs.tasks, events: events, on: inputs.now, hours: inputs.hours, calendar: calendar)
+        // The figures are the Today ring's, taken from the same function, so the card and the header never disagree
+        // (the ring counts done tasks too, and its free time already has the day's meetings taken out).
+        let ring = DayPlan.todayRing(inputs.tasks, events: events, on: inputs.now, hours: inputs.hours, calendar: calendar)
+        let totals = DayPlanTotals(taskCount: ring.taskCount, estimatedMinutes: ring.plannedMinutes, unestimatedCount: ring.unestimatedCount,
+                                   workingMinutes: ring.hasWorkingHours ? ring.freeMinutes : 0, busyMinutes: 0)
         let ready = todays.contains { $0.durationMinutes != nil && !DayPlan.isTimed($0, calendar: calendar) }
         let card = Morning(day: today, title: title(inputs.now, calendar: calendar, locale: inputs.locale),
                            agenda: agendaLine(events: events, connected: inputs.calendarConnected, totals: totals, now: inputs.now, calendar: calendar, locale: inputs.locale),
-                           plan: planLine(totals: totals), drop: drop, action: ready ? .scheduleMyDay : .planMyDay)
+                           plan: planLine(totals: totals), plannedMinutes: ring.plannedMinutes, freeMinutes: ring.hasWorkingHours ? ring.freeMinutes : nil,
+                           overMinutes: ring.overMinutes, drop: drop, action: ready ? .scheduleMyDay : .planMyDay)
         return .morning(card)
     }
 
@@ -219,9 +228,10 @@ enum Briefing {
         var spoken = "\(planned), \(DayPlan.spoken(totals.estimatedMinutes))"
         var tone = Tone.normal
         if totals.workingMinutes > 0 {
-            if totals.isOver {
-                segments += [Segment(text: " · "), Segment(text: "about \(DayPlan.duration(totals.overMinutes)) more than your free time", alert: true)]
-                spoken += ", about \(DayPlan.spoken(totals.overMinutes)) more than your free time"
+            let over = totals.estimatedMinutes - totals.freeMinutes
+            if over > 0 {
+                segments += [Segment(text: " · "), Segment(text: "about \(DayPlan.duration(over)) more than your free time", alert: true)]
+                spoken += ", about \(DayPlan.spoken(over)) more than your free time"
                 tone = .warning
             } else {
                 let spare = totals.freeMinutes - totals.estimatedMinutes

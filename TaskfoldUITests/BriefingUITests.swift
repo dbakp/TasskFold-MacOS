@@ -139,4 +139,19 @@ final class BriefingUITests: XCTestCase {
         done.click()
         XCTAssertTrue(eventually(10) { !self.element(app, "briefingWrapUpCard").exists }, "Shutdown has run, so the card is gone")
     }
+
+    /// Two numbers on one screen never disagree: the card's capacity and overrun are the Today ring's.
+    @MainActor func testTheCardAndTheRingAgreeInEveryState() {
+        for (variant, ring, card) in [("morning", "of 4 hours 30 minutes free", "4 hours 30 minutes free"),
+                                      ("nocalendar", "of 8 hours free", "8 hours of working hours"),
+                                      ("amber", "1 hour 15 minutes over", "about 1 hour 15 minutes more than your free time")] {
+            let app = launch(variant)
+            let label = morningCard(app).label
+            let ringLabel = element(app, "todayRing").label
+            XCTAssertTrue(ringLabel.contains(ring), "\(variant): ring \(ringLabel)")
+            XCTAssertTrue(label.contains(card), "\(variant): card \(label)")
+            if variant != "amber" { XCTAssertTrue(ringLabel.contains("3 hours 45 minutes planned"), ringLabel); XCTAssertTrue(label.contains("3 hours 45 minutes"), label) }
+            app.terminate()
+        }
+    }
 }
