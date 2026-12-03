@@ -137,18 +137,23 @@ final class CalendarBlocksTests: XCTestCase {
         var level = CalendarBlockAccess.full
         var accessRequests = 0, writes = 0, next = 0
         var grant = true
+        /// Test switches: a failing read, a count of reads, and calendars that have gone away.
+        var failReads = false, reads = 0
+        var gone: Set<String> = []
         func access() -> CalendarBlockAccess { level }
         func requestFullAccess() -> Bool { accessRequests += 1; if grant { level = .full }; return grant }
         func writableCalendars() -> [PlannerCalendar] { [PlannerCalendar(id: "taskfold", title: "Taskfold", source: "iCloud"), PlannerCalendar(id: "work", title: "Work", source: "Exchange")] }
         func resolveCalendar(preferredID: String?) throws -> PlannerCalendar {
             guard level == .full else { throw CalendarBlockFailure.accessNeeded }
             let all = writableCalendars()
-            if let preferredID { guard let match = all.first(where: { $0.id == preferredID }) else { throw CalendarBlockFailure.calendarUnavailable }; return match }
+            if let preferredID { guard !gone.contains(preferredID), let match = all.first(where: { $0.id == preferredID }) else { throw CalendarBlockFailure.calendarUnavailable }; return match }
             return all[0]
         }
         func seed(_ item: Stored) { items.append(item) }
         func markedEvents(calendarID: String, window: DateInterval) throws -> [CalendarBlocks.Event] {
-            items.filter { $0.calendarID == calendarID && CalendarBlocks.isBlock(url: $0.url, notes: $0.notes) && $0.start < window.end && $0.end > window.start }
+            reads += 1
+            if failReads { throw CalendarBlockFailure.failed("read failed") }
+            return items.filter { $0.calendarID == calendarID && CalendarBlocks.isBlock(url: $0.url, notes: $0.notes) && $0.start < window.end && $0.end > window.start }
                 .map { CalendarBlocks.Event(identifier: $0.identifier, taskID: CalendarBlocks.taskID(url: $0.url, notes: $0.notes)!, title: $0.title, start: $0.start, end: $0.end, created: $0.created) }
         }
         func apply(_ plan: CalendarBlocks.Plan, calendarID: String) throws -> [String: String] {
@@ -177,6 +182,15 @@ final class CalendarBlocksTests: XCTestCase {
         func count(_ calendarID: String) -> Int { items.filter { $0.calendarID == calendarID }.count }
         func titles(_ calendarID: String) -> [String] { items.filter { $0.calendarID == calendarID }.map(\.title).sorted() }
         func setGrant(_ value: Bool) { grant = value; level = .notDetermined }
+        func setFailReads(_ value: Bool) { failReads = value }
+        func setGone(_ id: String) { gone.insert(id) }
+        /// Another app moves the event for a task, or deletes it. Neither counts as one of Taskfold's writes.
+        func shift(taskID: String, minutes: Int) {
+            guard let i = items.firstIndex(where: { CalendarBlocks.taskID(url: $0.url, notes: $0.notes) == taskID }) else { return }
+            items[i].start = items[i].start.addingTimeInterval(Double(minutes) * 60); items[i].end = items[i].end.addingTimeInterval(Double(minutes) * 60)
+        }
+        func delete(taskID: String) { items.removeAll { CalendarBlocks.taskID(url: $0.url, notes: $0.notes) == taskID } }
+        func titleOf(taskID: String) -> String? { items.first { CalendarBlocks.taskID(url: $0.url, notes: $0.notes) == taskID }?.title }
     }
     private func foreign(calendarID: String, marked: Bool = false) -> Fake.Stored {
         Fake.Stored(identifier: "foreign-" + calendarID + (marked ? "-m" : ""), calendarID: calendarID, title: "Dentist", start: now.addingTimeInterval(86400), end: now.addingTimeInterval(90000),

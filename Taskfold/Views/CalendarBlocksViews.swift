@@ -62,7 +62,7 @@ struct CalendarBlocksSync: ViewModifier {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 await run()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).debounce(for: .seconds(3), scheduler: DispatchQueue.main)) { _ in Task { await run() } }
+            .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: DispatchQueue.main)) { _ in controller.calendarDidChange() }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in Task { await run() } }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange).receive(on: DispatchQueue.main)) { _ in Task { await run() } }
     }
