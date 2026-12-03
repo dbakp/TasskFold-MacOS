@@ -291,8 +291,10 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
 
 **Build steps**
 - [x] 11.1 Core (both): schedule proposal and calendar link (`SchedulePlan.swift`, `CalendarLink.swift`), 41 unit tests, no UI ([Mac #269](https://github.com/dbakp/TasskFold-MacOS/pull/269), [iOS #287](https://github.com/dbakp/TaskFold-iOS/pull/287)). Rules: a task changed in Taskfold wins over a moved event; a completed task is left alone if its event is deleted; the platform layer saves the link ledger only after applying, and reconciles only after a successful calendar read.
-- [ ] 11.2 Mac: Schedule my day on the Day view: ghost blocks, drag, panel, Apply and undo.
-- [ ] 11.3 Mac: two-way link: read back moves and deletions, toasts, overlap notice, Re-fit.
+- [x] 11.2 Mac: Schedule my day on the Day view (button and ⌥⌘S): hatched proposed blocks, 5-minute drag, ↑/↓ and ⌫, a 280 pt proposal panel with "Didn't fit", Apply as one undo, the empty, nothing-fits and calendar-denied states ([Mac #271](https://github.com/dbakp/TasskFold-MacOS/pull/271)). The grid keeps its 64 pt hours.
+  - [x] Follow-ups: overlapping blocks and meetings now sit side by side; Edit ▸ Undo and ⌘Z did not revert Apply (SwiftUI's focus proxy has no undo manager), now they fall back to the window's ([Mac #272](https://github.com/dbakp/TasskFold-MacOS/pull/272)).
+  - [ ] `Scripts/generate_project.py` is stale again (drops Brand.swift from the widget, reshuffles IDs), so 11.1 and 11.2 patched the Xcode project by hand.
+- [x] 11.3 Mac: two-way link: applied blocks (tint, bar, calendar glyph, struck through when done); moving a block moves its event; Calendar changes read back through `CalendarLink.reconcile` as one undo with toasts; "✓ " on complete; overlap notice with Re-fit; fallback to the Taskfold calendar. Tests use an in-memory calendar (`--calendar-link-fixture`), never real calendars ([Mac #273](https://github.com/dbakp/TasskFold-MacOS/pull/273), Core mirror [iOS #289](https://github.com/dbakp/TaskFold-iOS/pull/289)).
 - [ ] 11.4 iOS: Schedule my day and the two-way link on iPhone (proposal sheet, long-press drag); iPad Day view shows the proposal.
 - [ ] 11.5 Core (both): agent access (`AgentAccess.swift`): connections, scope and project checks, bulk and rate guards, activity log, compensating undo.
 - [ ] 11.6 Mac: the `taskfold-mcp` helper and transport, pairing, read and add tools.
