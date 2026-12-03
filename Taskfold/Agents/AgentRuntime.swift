@@ -99,52 +99,15 @@ final class FileAgentState: AgentStateStoring {
     private static let decoder: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d }()
 }
 
-// MARK: - Prompts
-
-/// The two questions Taskfold asks the user on an agent's behalf. A fixture run can answer them without a person.
-@MainActor protocol AgentPrompting {
-    func allowPairing(client: String, code: String, isRepair: Bool) -> Bool
-    func allowBulk(name: String, summary: String, count: Int) -> Bool
-}
-
-@MainActor struct AlertAgentPrompts: AgentPrompting {
-    func allowPairing(client: String, code: String, isRepair: Bool) -> Bool {
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.messageText = "‘\(client)’ wants to use Taskfold"
-        alert.informativeText = "Code \(code)\n\nIt will be able to read your tasks and add new ones, in every project except shared ones. What an agent reads is sent to that agent’s own service. You can change this, or remove it, in Settings ▸ Agents."
-            + (isRepair ? "\n\nThis connection was set up before. Allow it again only if you started it." : "")
-        // The first button answers Return, so the safe answer is the default: a keystroke can never allow a connection.
-        alert.addButton(withTitle: "Don’t Allow")
-        alert.addButton(withTitle: "Allow")
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertSecondButtonReturn
-    }
-
-    func allowBulk(name: String, summary: String, count: Int) -> Bool {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "‘\(name)’ wants to \(summary)"
-        alert.informativeText = "That is \(count) tasks in one request. You can undo it from Edit ▸ Undo."
-        alert.addButton(withTitle: "Don’t Allow")
-        alert.addButton(withTitle: "Allow")
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertSecondButtonReturn
-    }
-}
-
-/// DEBUG fixtures only (`--agents-pairing=allow|deny`, `--agents-bulk=allow|deny`): an automated test answers for the user.
-@MainActor struct AutomaticAgentPrompts: AgentPrompting {
-    let pairing: Bool?
-    let bulk: Bool?
-    let fallback = AlertAgentPrompts()
-    func allowPairing(client: String, code: String, isRepair: Bool) -> Bool { pairing ?? fallback.allowPairing(client: client, code: code, isRepair: isRepair) }
-    func allowBulk(name: String, summary: String, count: Int) -> Bool { bulk ?? fallback.allowBulk(name: name, summary: summary, count: count) }
-}
-
 // MARK: - Runtime
 
-@MainActor final class AgentRuntime {
+/// What an Undo did.
+enum AgentUndoResult: Equatable {
+    case undone
+    case unavailable(String)
+}
+
+@MainActor @Observable final class AgentRuntime {
     static let shared = AgentRuntime()
 
     /// Isolated test launches (`--agents-fixture`) keep everything in memory and have the switch on.
@@ -159,28 +122,34 @@ final class FileAgentState: AgentStateStoring {
     private(set) var settings = AgentSettings()
     private(set) var connections: [AgentConnection] = []
     private(set) var log = AgentActivityLog()
-    /// Step 11.7's Connect sheet creates a code before the helper uses it and registers it here. Until that sheet exists,
-    /// any well-formed code may ask for a connection: the user still has to press Allow.
-    var allowsUnregisteredCodes = true
-    private(set) var pendingCodes = Set<String>()
+    /// Connections that have a secret, so have been paired (a registered connection waits for its first helper until then).
+    private(set) var pairedIDs = Set<String>()
+    /// Row attribution: the agent writes of the last day (see `attribution(for:)`).
+    private(set) var attributionByTask: [String: AgentAttribution] = [:]
+    /// The Connect sheet registers a code before the helper uses it. An unknown code is refused with no prompt.
+    @ObservationIgnored var allowsUnregisteredCodes = false
 
-    var limits = AgentRateLimits()
-    var now: () -> Date = { Date() }
-    var secrets: AgentSecretStoring = KeychainAgentSecrets()
-    var prompts: AgentPrompting = AlertAgentPrompts()
-    private var state: AgentStateStoring = FileAgentState()
-    private var server: AgentSocketServer?
-    private var terminationSource: DispatchSourceSignal?
-    private(set) var socketPath: String?
-    weak var store: Store?
-    weak var workspace: Workspace?
+    @ObservationIgnored var limits = AgentRateLimits()
+    @ObservationIgnored var now: () -> Date = { Date() }
+    @ObservationIgnored var secrets: AgentSecretStoring = KeychainAgentSecrets()
+    @ObservationIgnored var prompts: AgentPrompting = PanelAgentPrompts()
+    /// How long a helper waits for the person to answer a pairing question before it is told to try again.
+    @ObservationIgnored var approvalWait: TimeInterval = 45
+    @ObservationIgnored private var state: AgentStateStoring = FileAgentState()
+    @ObservationIgnored private var server: AgentSocketServer?
+    @ObservationIgnored private var terminationSource: DispatchSourceSignal?
+    @ObservationIgnored private(set) var socketPath: String?
+    @ObservationIgnored weak var store: Store?
+    @ObservationIgnored weak var workspace: Workspace?
 
-    // Pairing prompts are scarce: one at a time, a pause after a refusal, and a ceiling per ten minutes.
-    private var pairingInProgress = false
-    private var declinedUntil: [String: Date] = [:]
-    private var promptTimes: [Date] = []
+    // Pairing questions are scarce: one at a time, a pause after a refusal, and a ceiling per ten minutes.
+    @ObservationIgnored private var approvals: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var approved: [String: (secret: String, at: Date)] = [:]
+    @ObservationIgnored private var declinedUntil: [String: Date] = [:]
+    @ObservationIgnored private var promptTimes: [Date] = []
     static let declineCooldown: TimeInterval = 60
     static let promptCeiling = 5
+    static let approvedSecretLifetime: TimeInterval = 600
 
     init() {}
 
@@ -202,16 +171,36 @@ final class FileAgentState: AgentStateStoring {
             source.resume()
             terminationSource = source
             secrets = MemoryAgentSecrets()
-            let pairing = value("--agents-pairing").map { $0 == "allow" }, bulk = value("--agents-bulk").map { $0 == "allow" }
-            if pairing != nil || bulk != nil { prompts = AutomaticAgentPrompts(pairing: pairing, bulk: bulk) }
-            if arguments.contains("--agents-require-registered-codes") { allowsUnregisteredCodes = false }
-            if let pending = value("--agents-pending-code").flatMap(AgentConnection.normalizedPairingCode) { registerPendingCode(pending) }
+            let pairing = value("--agents-pairing"), bulk = value("--agents-bulk")
+            if pairing != nil || bulk != nil { prompts = AutomaticAgentPrompts(pairing: AutomaticAgentPrompts.answer(pairing), bulk: AutomaticAgentPrompts.answer(bulk)) }
+            if let wait = value("--agents-approval-wait").flatMap(Double.init) { approvalWait = wait }
+            if arguments.contains("--agents-allow-unregistered-codes") { allowsUnregisteredCodes = true }
+            // `--agents-register=CODE[:scope+scope][,CODE…]`: what the Connect sheet does, without the sheet. Scopes: read, add, change, complete.
+            let loaded = state.load()
+            settings = loaded.settings
+            for item in (value("--agents-register") ?? "").split(separator: ",") {
+                let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
+                guard let code = parts.first.flatMap(AgentConnection.normalizedPairingCode) else { continue }
+                var scopes = AgentConnection.defaultScopes
+                if parts.count > 1 {
+                    scopes = Set(parts[1].split(separator: "+").compactMap { name -> AutomationScope? in
+                        switch name { case "read": return .read; case "add": return .create; case "change": return .update; case "complete": return .complete; default: return nil }
+                    })
+                }
+                upsert(AgentConnection(id: code, displayName: "Claude Desktop", kind: .claudeDesktop, scopes: scopes, createdAt: now()))
+            }
+            if let threshold = value("--agents-bulk-threshold").flatMap(Int.init) { settings.bulkThreshold = threshold }
+            refreshDerived()
+            if arguments.contains("--agents-no-socket") { return }
         } else if arguments.contains("--uitesting") || arguments.contains("--preview") || arguments.contains(where: { $0.hasPrefix("--capture") }) {
             return   // other fixture launches never open a socket
         }
         #endif
-        let loaded = state.load()
-        settings = loaded.settings; connections = loaded.connections; log = loaded.log.pruned(now: now(), days: loaded.settings.retentionDays)
+        if !Self.isFixture {
+            let loaded = state.load()
+            settings = loaded.settings; connections = loaded.connections; log = loaded.log.pruned(now: now(), days: loaded.settings.retentionDays)
+            refreshDerived()
+        }
         let bundleID = Bundle.main.bundleIdentifier ?? "com.dbakp.taskfold.mac"
         let sandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
         let path = AgentSocketPath.listeningPath(bundleID: bundleID, sandboxed: sandboxed)
@@ -229,33 +218,93 @@ final class FileAgentState: AgentStateStoring {
         }
     }
 
+    /// Fixture launches that show the Agents tab without the socket (`--agents-no-socket`) and tests build a runtime from state.
+    func load(_ persisted: AgentPersistedState, store: AgentStateStoring? = nil) {
+        if let store { state = store }
+        settings = persisted.settings; connections = persisted.connections; log = persisted.log
+        refreshDerived()
+    }
+
     // MARK: State
+
+    private func refreshDerived() {
+        pairedIDs = Set(connections.filter { secrets.secret(for: $0.secretReference) != nil }.map(\.id))
+        attributionByTask = log.attributions(now: now(), windowHours: settings.attributionHours)
+    }
 
     private func persist() {
         log = log.pruned(now: now(), days: settings.retentionDays)
         state.save(AgentPersistedState(settings: settings, connections: connections, log: log))
+        refreshDerived()
     }
 
     func updateSettings(_ change: (inout AgentSettings) -> Void) { change(&settings); persist() }
     func connection(id: String) -> AgentConnection? { connections.first { $0.id == id } }
-    func registerPendingCode(_ code: String) { pendingCodes.insert(code) }
+
+    /// Creates or replaces a connection the person set up (the Connect sheet, Edit…). A replaced one keeps its history.
+    func upsert(_ connection: AgentConnection) {
+        if let index = connections.firstIndex(where: { $0.id == connection.id }) {
+            var merged = connection
+            merged.lastUsedAt = connections[index].lastUsedAt
+            merged.paused = connection.paused
+            connections[index] = merged
+        } else {
+            connections.append(connection)
+        }
+        persist()
+    }
 
     func update(connection id: String, _ change: (inout AgentConnection) -> Void) {
         guard let index = connections.firstIndex(where: { $0.id == id }) else { return }
         change(&connections[index]); persist()
     }
+
+    func pause(_ id: String) { update(connection: id) { $0.paused = true } }
+    func resume(_ id: String) { let date = now(); update(connection: id) { $0.resume(now: date) } }
+
+    /// Removes the connection and its Keychain secret: the helper that held the secret is refused from now on.
     func remove(connection id: String) {
         guard let existing = connection(id: id) else { return }
         secrets.remove(existing.secretReference)
-        connections.removeAll { $0.id == id }; persist()
+        connections.removeAll { $0.id == id }
+        approved[id] = nil; approvals[id]?.cancel()
+        persist()
     }
+
+    /// Cancels a Connect sheet: a connection nobody has used yet disappears again.
+    func discardUnpaired(_ id: String) {
+        guard let existing = connection(id: id), !pairedIDs.contains(id), existing.lastUsedAt == nil else { return }
+        remove(connection: id)
+    }
+
     func append(_ entry: AgentActivityEntry) { log.append(entry); persist() }
+
+    func markUndone(_ entryID: UUID) {
+        guard let index = log.entries.firstIndex(where: { $0.id == entryID }) else { return }
+        log.entries[index].undoneAt = now(); persist()
+    }
+
+    // MARK: Attribution
+
+    /// The agent that wrote this task within the attribution window, for the row's meta line.
+    func attribution(for taskID: String) -> AgentAttribution? {
+        guard settings.attributionHours > 0, let value = attributionByTask[taskID],
+              now().timeIntervalSince(value.time) <= Double(settings.attributionHours) * 3_600 else { return nil }
+        return value
+    }
+
+    /// "Added by Claude Desktop" in the details popover: the entry that created the task, while it is still in the log.
+    func addedBy(taskID: String) -> (entry: AgentActivityEntry, name: String)? {
+        guard let entry = log.addedBy(taskID: taskID), entry.undoneAt == nil else { return nil }
+        let name = connection(id: entry.connectionID)?.displayName ?? entry.connectionName
+        return (entry, name)
+    }
 
     // MARK: Requests
 
     func handle(session: AgentSocketSession, request: MCPObject) async -> MCPObject {
         switch request["op"] as? String {
-        case "hello": return hello(session: session, request: request)
+        case "hello": return await hello(session: session, request: request)
         case "call": return await call(session: session, request: request)
         case "fixture_state" where Self.isFixture:
             // DEBUG fixtures only: lets an automated test read the activity log without touching the app's container.
@@ -263,6 +312,18 @@ final class FileAgentState: AgentStateStoring {
             guard let data = try? encoder.encode(AgentPersistedState(settings: settings, connections: connections, log: log)),
                   let object = MCPJSON.object(from: data) else { return AgentWire.refusal(AgentWire.Reason.failed, "No state.") }
             return ["ok": true, "state": object]
+        case "fixture_undo" where Self.isFixture:
+            // DEBUG fixtures only: Undo as the log window's button does it. `entry` is an entry id.
+            guard let id = (request["entry"] as? String).flatMap(UUID.init(uuidString:)) else { return AgentWire.refusal(AgentWire.Reason.invalid, "No entry.") }
+            switch undo(id) {
+            case .undone: return ["ok": true, "undone": true]
+            case .unavailable(let message): return ["ok": true, "undone": false, "message": message]
+            }
+        case "fixture_undo_all" where Self.isFixture:
+            // The newest session of one connection, as “Undo All” does it.
+            guard let code = request["connection"] as? String, let session = log.sessions().first(where: { $0.connectionID == code }) else { return AgentWire.refusal(AgentWire.Reason.invalid, "No session.") }
+            let result = undoAll(sessionID: session.id)
+            return ["ok": true, "undone": result.undone, "kept": result.kept]
         default: return AgentWire.refusal(AgentWire.Reason.invalid, "Taskfold didn’t understand that request.")
         }
     }
@@ -282,7 +343,7 @@ final class FileAgentState: AgentStateStoring {
         return difference == 0
     }
 
-    func hello(session: AgentSocketSession, request: MCPObject) -> MCPObject {
+    func hello(session: AgentSocketSession, request: MCPObject) async -> MCPObject {
         session.connectionID = nil
         // Switch off: no prompt, no detail. The agent is told why.
         guard settings.mainSwitch else { return AgentWire.refusal(AgentWire.Reason.switchOff, AgentDenial.mainSwitchOff.message) }
@@ -303,33 +364,82 @@ final class FileAgentState: AgentStateStoring {
                 session.connectionID = code
                 return ["ok": true]
             }
-            // A known code with no secret: the helper lost it (or this is another copy of the command). Ask again.
-            return pair(code: code, client: client, session: session, existing: existing)
+            // No secret: the first time this connection is used, or the helper lost it (or this is another copy of the command).
+            return await pair(code: code, client: client, session: session, existing: existing)
         }
-        guard allowsUnregisteredCodes || pendingCodes.contains(code) else {
+        guard allowsUnregisteredCodes else {
             return AgentWire.refusal(AgentWire.Reason.unknownCode, "Taskfold doesn’t know this connection. Create it in Settings ▸ Agents.")
         }
         if presented != nil { return AgentWire.refusal(AgentWire.Reason.badSecret, "Taskfold couldn’t verify this connection. Remove it in Settings ▸ Agents and connect again.") }
-        return pair(code: code, client: client, session: session, existing: nil)
+        return await pair(code: code, client: client, session: session, existing: nil)
     }
 
-    private func pair(code: String, client: String, session: AgentSocketSession, existing: AgentConnection?) -> MCPObject {
+    private func pair(code: String, client: String, session: AgentSocketSession, existing: AgentConnection?) async -> MCPObject {
         let date = now()
+        let name = existing?.displayName ?? client
+        // The person already said yes, but the helper that asked had given up waiting: hand over the secret now, without a second question.
+        approved = approved.filter { date.timeIntervalSince($0.value.at) < Self.approvedSecretLifetime }
+        if let granted = approved.removeValue(forKey: code) {
+            session.connectionID = code
+            return ["ok": true, "secret": granted.secret]
+        }
         if let until = declinedUntil[code], until > date {
-            return AgentWire.refusal(AgentWire.Reason.declined, "This connection was declined in Taskfold a moment ago.")
+            return AgentWire.refusal(AgentWire.Reason.declined, "‘\(name)’ was declined in Taskfold a moment ago, so it was not approved.")
         }
-        promptTimes = promptTimes.filter { date.timeIntervalSince($0) < 600 }
-        guard !pairingInProgress, promptTimes.count < Self.promptCeiling else {
-            return AgentWire.refusal(AgentWire.Reason.busy, "Taskfold is already asking about a connection. Try again in a minute.")
+        var question = approvals[code]
+        if question == nil {
+            promptTimes = promptTimes.filter { date.timeIntervalSince($0) < 600 }
+            guard approvals.isEmpty, promptTimes.count < Self.promptCeiling else {
+                return AgentWire.refusal(AgentWire.Reason.busy, "Taskfold is already asking about a connection. Try again in a minute.")
+            }
+            promptTimes.append(date)
+            let isRepair = existing?.lastUsedAt != nil
+            let task = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let allowed = await self.prompts.allowPairing(client: name, code: code, isRepair: isRepair)
+                self.finishPairing(code: code, allowed: allowed, client: client)
+                self.approvals[code] = nil
+            }
+            approvals[code] = task
+            question = task
         }
-        pairingInProgress = true; promptTimes.append(date)
-        defer { pairingInProgress = false }
-        guard prompts.allowPairing(client: client, code: code, isRepair: existing != nil) else {
-            declinedUntil[code] = now().addingTimeInterval(Self.declineCooldown)
-            return AgentWire.refusal(AgentWire.Reason.declined, "You declined this connection in Taskfold.")
+        // The helper waits here, not the main thread: the question is a panel, every window stays usable.
+        let answered = await Self.race(question!, within: approvalWait)
+        if !answered {
+            return AgentWire.refusal(AgentWire.Reason.waiting, "Waiting for you to approve ‘\(name)’ in Taskfold. Open Taskfold, answer the question there, then try again.")
+        }
+        if let granted = approved.removeValue(forKey: code) {
+            session.connectionID = code
+            return ["ok": true, "secret": granted.secret]
+        }
+        return AgentWire.refusal(AgentWire.Reason.declined, "‘\(name)’ was declined in Taskfold, so it was not approved.")
+    }
+
+    /// True when `task` finished before `seconds` passed.
+    private static func race(_ task: Task<Void, Never>, within seconds: TimeInterval) async -> Bool {
+        // A task group would wait for the unfinished question before returning, so race two plain tasks on the main actor.
+        final class Gate { var open = true }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let gate = Gate()
+            Task { @MainActor in
+                await task.value
+                if gate.open { gate.open = false; continuation.resume(returning: true) }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(max(seconds, 0)))
+                if gate.open { gate.open = false; continuation.resume(returning: false) }
+            }
+        }
+    }
+
+    private func finishPairing(code: String, allowed: Bool, client: String) {
+        let date = now()
+        guard allowed, settings.mainSwitch else {
+            declinedUntil[code] = date.addingTimeInterval(Self.declineCooldown)
+            return
         }
         let secret = newSecret()
-        if let existing {
+        if let existing = connection(id: code) {
             secrets.set(secret, for: existing.secretReference)
             update(connection: code) { $0.markUsed(at: date) }
         } else {
@@ -338,9 +448,8 @@ final class FileAgentState: AgentStateStoring {
             secrets.set(secret, for: created.secretReference)
             connections.append(created); persist()
         }
-        pendingCodes.remove(code)
-        session.connectionID = code
-        return ["ok": true, "secret": secret]
+        refreshDerived()
+        approved[code] = (secret, date)
     }
 
     // MARK: Calls
@@ -356,7 +465,7 @@ final class FileAgentState: AgentStateStoring {
         connection.applyAutoPause(now: now())
         if connection.paused != current.paused { update(connection: id) { $0.paused = true } }
         let arguments = request["arguments"] as? MCPObject ?? [:]
-        let outcome = AgentToolRunner(runtime: self, connection: connection).run(tool, arguments: arguments)
+        let outcome = await AgentToolRunner(runtime: self, connection: connection).run(tool, arguments: arguments)
         switch outcome {
         case .success(let text):
             update(connection: id) { $0.markUsed(at: now()) }
@@ -366,8 +475,8 @@ final class FileAgentState: AgentStateStoring {
         }
     }
 
-    /// Asks the person when a request changes more tasks than the threshold. False means "Don’t Allow".
-    func confirmBulk(connection: AgentConnection, summary: String, count: Int) -> Bool {
-        prompts.allowBulk(name: connection.shortName, summary: summary, count: count)
+    /// Asks the person when a request changes more tasks than the threshold. False means “Don’t Allow” (or no answer in time).
+    func confirmBulk(connection: AgentConnection, summary: String, count: Int) async -> Bool {
+        await prompts.allowBulk(name: connection.shortName, summary: summary, count: count)
     }
 }

@@ -103,9 +103,9 @@ final class MCPProtocolTests: XCTestCase {
 
     // MARK: tools
 
-    func testToolsListHasTheSixStepTools() throws {
+    func testToolsListHasTheNineTools() throws {
         let tools = try XCTUnwrap((request(server(), ["jsonrpc": "2.0", "id": 2, "method": "tools/list"])?["result"] as? MCPObject)?["tools"] as? [MCPObject])
-        XCTAssertEqual(tools.compactMap { $0["name"] as? String }, ["list_tasks", "get_task", "list_projects", "add_tasks", "get_day", "propose_schedule"])
+        XCTAssertEqual(tools.compactMap { $0["name"] as? String }, ["list_tasks", "get_task", "list_projects", "add_tasks", "update_task", "complete_task", "reopen_task", "get_day", "propose_schedule"])
     }
 
     func testEveryToolHasAStrictObjectSchemaAndTheDataNotice() {
@@ -118,6 +118,18 @@ final class MCPProtocolTests: XCTestCase {
             let required = tool.inputSchema["required"] as? [String] ?? []
             let properties = (tool.inputSchema["properties"] as? MCPObject)?.keys.map { $0 } ?? []
             XCTAssertTrue(required.allSatisfy(properties.contains), tool.name)
+        }
+    }
+
+    func testToolCatalogMatchesTheCoreToolsAndNeverOffersDelete() {
+        XCTAssertEqual(MCPToolCatalog.names, AgentTool.allCases.map(\.rawValue))
+        XCTAssertFalse(MCPToolCatalog.names.contains { $0.contains("delete") })
+        let update = MCPToolCatalog.spec(named: "update_task")
+        XCTAssertEqual(update?.inputSchema["required"] as? [String], ["id"])
+        XCTAssertEqual(Set((update?.inputSchema["properties"] as? MCPObject)?.keys.map { $0 } ?? []), ["id", "title", "notes", "due_date", "priority", "project"])
+        for name in ["complete_task", "reopen_task"] {
+            let ids = ((MCPToolCatalog.spec(named: name)?.inputSchema["properties"] as? MCPObject)?["ids"] as? MCPObject)
+            XCTAssertEqual(ids?["maxItems"] as? Int, AgentTool.maxAddPerCall, name)
         }
     }
 
@@ -137,8 +149,6 @@ final class MCPProtocolTests: XCTestCase {
             XCTAssertEqual(MCPToolCatalog.spec(named: name)?.readOnly, tool.requiredScope == .read, name)
         }
         XCTAssertFalse(MCPToolCatalog.names.contains { $0.contains("delete") })
-        XCTAssertFalse(MCPToolCatalog.names.contains("update_task"))
-        XCTAssertFalse(MCPToolCatalog.names.contains("complete_task"))
     }
 
     func testToolCallForwardsNameArgumentsAndClientThenMapsOutcomes() throws {
@@ -157,7 +167,7 @@ final class MCPProtocolTests: XCTestCase {
     func testUnknownOrMissingToolIsAnInvalidParamsErrorAndNeverForwarded() {
         var forwarded = 0
         let s = server { _, _, _ in forwarded += 1; return .text("") }
-        for params: MCPObject in [["name": "delete_task", "arguments": [:] as MCPObject], ["name": "complete_task"], ["arguments": [:] as MCPObject]] {
+        for params: MCPObject in [["name": "delete_task", "arguments": [:] as MCPObject], ["name": "delete_everything"], ["arguments": [:] as MCPObject]] {
             let reply = request(s, ["jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params])!
             XCTAssertEqual((reply["error"] as? MCPObject)?["code"] as? Int, JSONRPCCode.invalidParams)
         }

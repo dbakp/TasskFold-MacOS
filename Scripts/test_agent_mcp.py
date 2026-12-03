@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Integration test for the `taskfold-mcp` helper (Phase 11.6).
+"""Integration test for the `taskfold-mcp` helper (Phases 11.6 and 11.7: read, add, change, complete, reopen, Undo, pairing).
 
 Usage: Scripts/test_agent_mcp.py --app <isolated Debug Taskfold.app>
 
@@ -66,6 +66,13 @@ class Probe:
             except OSError: continue
             return path
         raise AssertionError('no live socket')
+    def undo(self, entry_id):
+        """Undo one log entry as the Agent Activity window does (fixture probes only). Returns (undone, message)."""
+        reply = raw_exchange(self.socket_path(), {'op': 'fixture_undo', 'entry': entry_id})[0]
+        return reply['undone'], reply.get('message')
+    def undo_all(self, connection=CODE):
+        reply = raw_exchange(self.socket_path(), {'op': 'fixture_undo_all', 'connection': connection})[0]
+        return reply['undone'], reply['kept']
     def activity(self):
         """The connections and activity log, read over the socket (fixture probes only)."""
         return raw_exchange(self.socket_path(), {'op': 'fixture_state'})[0]['state']
@@ -124,7 +131,7 @@ class MainScenario(unittest.TestCase):
     """Pairing allowed, bulk allowed: the happy path, scopes, limits and the tools."""
     @classmethod
     def setUpClass(cls):
-        cls.probe = Probe('--agents-pairing=allow', '--agents-bulk=allow', '--schedule-fixture', '--schedule-closed', name='main').start()
+        cls.probe = Probe('--agents-pairing=allow', '--agents-bulk=allow', f'--agents-register={CODE}', '--schedule-fixture', '--schedule-closed', name='main').start()
         cls.helper = Helper()
     @classmethod
     def tearDownClass(cls):
@@ -135,7 +142,7 @@ class MainScenario(unittest.TestCase):
         self.assertEqual(reply['result']['protocolVersion'], '2025-06-18')
         self.assertEqual(reply['result']['serverInfo']['name'], 'taskfold')
         names = [tool['name'] for tool in self.helper.request('tools/list')['result']['tools']]
-        self.assertEqual(names, ['list_tasks', 'get_task', 'list_projects', 'add_tasks', 'get_day', 'propose_schedule'])
+        self.assertEqual(names, ['list_tasks', 'get_task', 'list_projects', 'add_tasks', 'update_task', 'complete_task', 'reopen_task', 'get_day', 'propose_schedule'])
         self.assertEqual(self.helper.request('ping')['result'], {})
 
     def test_02_first_call_pairs_and_issues_a_secret(self):
@@ -148,7 +155,7 @@ class MainScenario(unittest.TestCase):
         self.assertEqual(oct(self.probe.socket_path().stat().st_mode & 0o777), '0o600')
         self.assertNotIn('notes', json.dumps(listing))   # notes are off by default
         state = self.probe.activity(); connection = state['connections'][0]
-        self.assertEqual((connection['id'], connection['displayName'], connection['kind']), (CODE, 'Claude Desktop', 'claudeDesktop'))
+        self.assertEqual((connection['id'], connection['displayName'], connection['kind']), (CODE, 'Claude Desktop', 'claudeDesktop'))   # registered by the Connect sheet (here: a launch flag)
         self.assertEqual(sorted(connection['scopes']), ['tasks:create', 'tasks:read'])   # Read + Add by default, never Delete
         self.assertEqual((connection['includeShared'], connection['includeNotes'], connection['paused']), (False, False, False))
         self.assertTrue(state['settings']['mainSwitch'])
@@ -236,7 +243,7 @@ class MainScenario(unittest.TestCase):
         path = self.probe.socket_path()
         replies = raw_exchange(path, {'op': 'call', 'tool': 'list_tasks', 'arguments': {}}, 'not json', {'op': 'hello', 'code': 'nope', 'client': 'x'},
                                {'op': 'hello', 'code': '234-567', 'secret': 'guess', 'client': 'x'}, {'op': 'explode'})
-        self.assertEqual([r.get('reason') for r in replies], ['not_paired', 'invalid', 'bad_code', 'bad_secret', 'invalid'])
+        self.assertEqual([r.get('reason') for r in replies], ['not_paired', 'invalid', 'bad_code', 'unknown_code', 'invalid'])
         self.assertTrue(all(r['ok'] is False for r in replies))
 
     def test_11_helper_refuses_a_malformed_code(self):
@@ -246,7 +253,16 @@ class MainScenario(unittest.TestCase):
             self.assertIn('--connection', helper.proc.stderr.read())
         finally: helper.close()
 
-    def test_12_rate_limit_is_last(self):
+    def test_08c_change_tools_need_their_own_permission(self):
+        # A new connection has Read and Add only: Change and Complete are opt-in.
+        task = self.helper.data('list_tasks', view='all', limit=1)['tasks'][0]
+        for tool, args in (('update_task', {'id': task['id'], 'title': 'Hacked'}), ('complete_task', {'id': task['id']}), ('reopen_task', {'id': task['id']})):
+            error, text = self.helper.call(tool, **args)
+            self.assertTrue(error, tool); self.assertIn('isn’t allowed to', text); self.assertIn('Settings ▸ Agents', text)
+        self.assertEqual(self.helper.data('get_task', id=task['id'])['task']['title'], task['title'])
+        self.assertEqual([e for e in self.probe.activity()['log']['entries'] if e['kind'] in ('changed', 'completed', 'reopened')], [])
+
+    def test_99_rate_limit_is_last(self):
         for batch in range(2):
             self.assertEqual(len(self.helper.data('add_tasks', tasks=[f'Rate {batch}-{i}' for i in range(25)])['added']), 25)
         error, text = self.helper.call('add_tasks', tasks=[f'Rate over {i}' for i in range(25)])
@@ -257,7 +273,7 @@ class MainScenario(unittest.TestCase):
 class BulkDeclined(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.probe = Probe('--agents-pairing=allow', '--agents-bulk=deny', name='bulk').start(); cls.helper = Helper(); cls.helper.handshake()
+        cls.probe = Probe('--agents-pairing=allow', '--agents-bulk=deny', f'--agents-register={CODE}', name='bulk').start(); cls.helper = Helper(); cls.helper.handshake()
     @classmethod
     def tearDownClass(cls): cls.helper.close(); cls.probe.stop()
 
@@ -270,30 +286,205 @@ class BulkDeclined(unittest.TestCase):
 class PairingRefused(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.probe = Probe('--agents-pairing=deny', '--agents-require-registered-codes', '--agents-pending-code=HJK-MNP', name='deny').start()
+        # The pairing question would never be answered (hold): an unknown code must not even ask it.
+        cls.probe = Probe('--agents-pairing=hold', '--agents-approval-wait=1', '--agents-register=HJK-MNP', name='deny').start()
     @classmethod
     def tearDownClass(cls): cls.probe.stop()
 
-    def test_an_unknown_code_is_refused_without_a_prompt_and_a_declined_one_is_refused(self):
+    def test_an_unregistered_code_is_refused_without_a_prompt(self):
+        started = time.time()
         unknown = Helper(code=CODE); unknown.handshake()
         try:
             error, text = unknown.call('list_tasks')
             self.assertTrue(error); self.assertIn('doesn’t know', text)
             self.assertIsNone(unknown.secret_file())
+            self.assertLess(time.time() - started, 8)   # an unanswered prompt would have kept it waiting
+            self.assertEqual(self.probe.activity()['connections'][0]['id'], 'HJK-MNP')
+            self.assertEqual(len(self.probe.activity()['connections']), 1)
         finally: unknown.close()
+
+    def test_a_registered_code_waits_for_the_person_and_the_app_stays_responsive(self):
+        pending = Helper(code='HJK-MNP'); pending.handshake()
+        try:
+            result = {}
+            worker = threading.Thread(target=lambda: result.update(zip(('error', 'text'), pending.call('list_tasks'))))
+            worker.start()
+            time.sleep(0.4)
+            # While the question is open the app still answers other requests at once: the main thread is not blocked.
+            started = time.time()
+            self.assertTrue(self.probe.activity()['settings']['mainSwitch'])
+            self.assertLess(time.time() - started, 2)
+            worker.join(timeout=15)
+            self.assertFalse(worker.is_alive())
+            self.assertTrue(result['error']); self.assertIn('Waiting for you to approve', result['text']); self.assertIn('Taskfold', result['text'])
+            self.assertIsNone(pending.secret_file())
+        finally: pending.close()
+
+class PairingDeclined(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.probe = Probe('--agents-pairing=deny', '--agents-register=HJK-MNP', name='declined').start()
+    @classmethod
+    def tearDownClass(cls): cls.probe.stop()
+
+    def test_a_declined_connection_is_not_approved_and_is_not_asked_again_at_once(self):
         pending = Helper(code='HJK-MNP'); pending.handshake()
         try:
             error, text = pending.call('list_tasks')
-            self.assertTrue(error); self.assertIn('declined', text)
-            error, text = pending.call('list_tasks')   # no second prompt right away
+            self.assertTrue(error); self.assertIn('declined', text); self.assertIn('not approved', text)
+            error, text = pending.call('list_tasks')   # no second question right away
             self.assertTrue(error); self.assertIn('declined', text)
             self.assertIsNone(pending.secret_file())
         finally: pending.close()
 
+class ChangeTools(unittest.TestCase):
+    """update_task, complete_task and reopen_task, with Change and Complete switched on."""
+    @classmethod
+    def setUpClass(cls):
+        cls.probe = Probe('--agents-pairing=allow', '--agents-bulk=allow', f'--agents-register={CODE}:read+add+change+complete', name='change').start()
+        cls.helper = Helper(); cls.helper.handshake()
+    @classmethod
+    def tearDownClass(cls): cls.helper.close(); cls.probe.stop()
+
+    def add(self, line, **kw): return self.helper.data('add_tasks', tasks=[line], **kw)['added'][0]
+    def entries(self, kind=None): return [e for e in self.probe.activity()['log']['entries'] if kind is None or e['kind'] == kind]
+
+    def test_01_update_changes_fields_through_the_normal_path_and_logs_before_and_after(self):
+        task = self.add('Change me')
+        tomorrow = (date.today() + timedelta(days=2)).isoformat()
+        result = self.helper.data('update_task', id=task['id'], title='Changed title', priority=1, due_date=tomorrow)
+        self.assertTrue(result['changed'])
+        now = self.helper.data('get_task', id=task['id'])['task']
+        self.assertEqual((now['title'], now['priority'], now['due_date']), ('Changed title', 1, tomorrow))
+        entry = self.entries('changed')[-1]
+        self.assertEqual(entry['taskID'], task['id']); self.assertEqual(entry['before']['title'], 'Change me'); self.assertEqual(entry['after']['title'], 'Changed title')
+        self.assertEqual((entry['before']['priority'], entry['after']['priority']), ('4', '1'))
+        self.assertNotIn('notes', entry['after'])
+        # Clearing the date.
+        self.helper.data('update_task', id=task['id'], due_date='')
+        self.assertNotIn('due_date', self.helper.data('get_task', id=task['id'])['task'])
+
+    def test_02_update_checks_arguments_and_notes_permission(self):
+        task = self.add('Check me')
+        for args in ({'title': '   '}, {'priority': 9}, {'due_date': 'soon'}, {}, {'project': 'No such project'}):
+            error, text = self.helper.call('update_task', id=task['id'], **args)
+            self.assertTrue(error, args)
+        error, text = self.helper.call('update_task', id=task['id'], notes='x')
+        self.assertTrue(error); self.assertIn('Include notes', text)
+        error, text = self.helper.call('update_task', id='nope', title='x')
+        self.assertTrue(error); self.assertIn('No task', text)
+        self.assertEqual(self.helper.data('get_task', id=task['id'])['task']['title'], 'Check me')
+
+    def test_03_move_to_a_project(self):
+        project = next(p for p in self.helper.data('list_projects')['projects'] if p['id'] != 'inbox')
+        task = self.add('Move me')
+        self.helper.data('update_task', id=task['id'], project=project['name'])
+        self.assertEqual(self.helper.data('get_task', id=task['id'])['task']['project'], project['name'])
+        self.helper.data('update_task', id=task['id'], project='Inbox')
+        self.assertEqual(self.helper.data('get_task', id=task['id'])['task']['project'], 'Inbox')
+
+    def test_04_complete_and_reopen(self):
+        task = self.add('Finish me')
+        done = self.helper.data('complete_task', id=task['id'])
+        self.assertEqual([t['id'] for t in done['completed']], [task['id']])
+        self.assertTrue(self.helper.data('get_task', id=task['id'])['task']['completed'])
+        self.assertEqual(self.entries('completed')[-1]['taskID'], task['id'])
+        again = self.helper.data('complete_task', ids=[task['id']])
+        self.assertEqual(again['already'], [task['id']]); self.assertEqual(again['completed'], [])
+        opened = self.helper.data('reopen_task', id=task['id'])
+        self.assertEqual([t['id'] for t in opened['reopened']], [task['id']])
+        self.assertEqual(self.entries('reopened')[-1]['taskID'], task['id'])
+        mixed = self.helper.data('complete_task', ids=[task['id'], 'missing'])
+        self.assertEqual(mixed['failed'][0]['id'], 'missing')
+        error, text = self.helper.call('complete_task'); self.assertTrue(error)
+        error, text = self.helper.call('complete_task', ids=[str(i) for i in range(26)]); self.assertTrue(error); self.assertIn('at most 25', text)
+
+    def test_05_undo_restores_the_fields_the_agent_wrote(self):
+        task = self.add('Undo me')
+        self.helper.data('update_task', id=task['id'], title='Undo me, renamed')
+        rename = self.entries('changed')[-1]
+        self.helper.data('update_task', id=task['id'], priority=2)   # a different field, changed later
+        later = self.entries('changed')[-1]
+        self.assertTrue(self.probe.undo(rename['id'])[0])   # the title is still what the agent left, so this one is free
+        self.assertEqual(self.helper.data('get_task', id=task['id'])['task']['title'], 'Undo me')
+        self.assertEqual(self.helper.data('get_task', id=task['id'])['task']['priority'], 2)   # untouched
+        self.assertFalse(self.probe.undo(rename['id'])[0])   # already undone
+        self.assertTrue(self.probe.undo(later['id'])[0])
+        self.assertEqual(self.helper.data('get_task', id=task['id'])['task']['priority'], 4)
+        add_entry = next(e for e in self.entries('added') if e['taskID'] == task['id'])
+        self.assertTrue(self.probe.undo(add_entry['id'])[0])
+        error, text = self.helper.call('get_task', id=task['id'])
+        self.assertTrue(error)   # the task the agent added is gone again
+
+    def test_06_a_change_after_the_agent_disables_undo(self):
+        task = self.add('Renamed twice')
+        self.helper.data('update_task', id=task['id'], title='Renamed once')
+        first = self.entries('changed')[-1]
+        self.helper.data('update_task', id=task['id'], title='Renamed twice over')   # the task changed since the first rename
+        self.assertEqual(self.probe.undo(first['id']), (False, 'Changed since'))
+        self.assertEqual(self.helper.data('get_task', id=task['id'])['task']['title'], 'Renamed twice over')
+
+    def test_07_undo_of_a_completion_and_changed_since(self):
+        task = self.add('Complete then reopen')
+        self.helper.data('complete_task', id=task['id'])
+        completion = self.entries('completed')[-1]
+        self.helper.data('reopen_task', id=task['id'])   # the task changed since the completion
+        self.assertEqual(self.probe.undo(completion['id']), (False, 'Changed since'))
+        task = self.add('Complete and undo')
+        self.helper.data('complete_task', id=task['id'])
+        self.assertTrue(self.probe.undo(self.entries('completed')[-1]['id'])[0])
+        self.assertFalse(self.helper.data('get_task', id=task['id'])['task']['completed'])
+
+class UndoAll(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.probe = Probe('--agents-pairing=allow', f'--agents-register={CODE}:read+add+change+complete,HJK-MNP:read+add+change+complete', name='undoall').start()
+        cls.helper = Helper(); cls.helper.handshake()
+    @classmethod
+    def tearDownClass(cls): cls.helper.close(); cls.probe.stop()
+
+    def test_a_undo_all_unwinds_a_session_newest_first(self):
+        a = self.helper.data('add_tasks', tasks=['Session A'])['added'][0]
+        b = self.helper.data('add_tasks', tasks=['Session B'])['added'][0]
+        self.helper.data('complete_task', id=a['id'])
+        self.helper.data('update_task', id=b['id'], title='Session B renamed')
+        self.helper.data('update_task', id=b['id'], title='Session B renamed again')
+        undone, kept = self.probe.undo_all()
+        self.assertEqual((undone, kept), (5, 0))
+        for task in (a, b): self.assertTrue(self.helper.call('get_task', id=task['id'])[0])   # both added tasks are gone again
+
+    def test_b_undo_all_keeps_what_changed_since(self):
+        task = self.helper.data('add_tasks', tasks=['Keep me'])['added'][0]
+        self.helper.data('update_task', id=task['id'], title='Keep me, renamed')
+        # Another connection changes the task after this one: its entries no longer match what the task is, so Undo All leaves them.
+        other = Helper(code='HJK-MNP'); other.handshake()
+        try: other.data('update_task', id=task['id'], title='Keep me, renamed by another agent')
+        finally: other.close()
+        undone, kept = self.probe.undo_all()
+        self.assertEqual((undone, kept), (0, 2))
+        self.assertEqual(self.helper.data('get_task', id=task['id'])['task']['title'], 'Keep me, renamed by another agent')
+
+class ChangeBulk(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.probe = Probe('--agents-pairing=allow', '--agents-bulk=deny', f'--agents-register={CODE}:read+add+change+complete', name='changebulk').start()
+        cls.helper = Helper(); cls.helper.handshake()
+    @classmethod
+    def tearDownClass(cls): cls.helper.close(); cls.probe.stop()
+
+    def test_completing_more_than_ten_waits_for_the_user_and_declining_leaves_every_task_open(self):
+        for batch in range(2): self.helper.data('add_tasks', tasks=[f'Bulk target {batch}-{i}' for i in range(8)])
+        ids = [t['id'] for t in self.helper.data('list_tasks', view='all', query='Bulk target')['tasks']]
+        self.assertEqual(len(ids), 16)
+        error, text = self.helper.call('complete_task', ids=ids)
+        self.assertTrue(error); self.assertIn('declined', text); self.assertIn('Nothing was changed', text)
+        for id in ids: self.assertFalse(self.helper.data('get_task', id=id)['task']['completed'])
+        self.assertEqual(self.helper.data('complete_task', ids=ids[:10])['failed'], [])   # exactly ten does not ask
+
 class SwitchOff(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.probe = Probe('--agents-pairing=allow', '--agents-main-switch=off', name='off').start()
+        cls.probe = Probe('--agents-pairing=allow', '--agents-main-switch=off', f'--agents-register={CODE}', name='off').start()
     @classmethod
     def tearDownClass(cls): cls.probe.stop()
 
@@ -315,7 +506,7 @@ class HelperAlone(unittest.TestCase):
         helper = Helper(helper=copy)
         try:
             self.assertEqual(helper.handshake()['result']['serverInfo']['version'], '9.9')
-            self.assertEqual(len(helper.request('tools/list')['result']['tools']), 6)
+            self.assertEqual(len(helper.request('tools/list')['result']['tools']), 9)
             error, text = helper.call('list_tasks')
             self.assertTrue(error); self.assertEqual(text, "Taskfold isn't running. Open Taskfold and try again.")
         finally: helper.close()

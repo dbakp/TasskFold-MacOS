@@ -87,7 +87,7 @@ enum MCPToolCatalog {
     }
     private static func text(_ description: String) -> MCPObject { ["type": "string", "description": description] }
 
-    /// v1 tools of step 11.6: read and add. Change, complete and reopen arrive with step 11.7.
+    /// Read, add (step 11.6), then change, complete and reopen (step 11.7). Delete is never offered to agents.
     static let tools: [MCPToolSpec] = [
         MCPToolSpec(name: "list_tasks", title: "List tasks",
                     description: "List the user's open tasks in Taskfold from one view or project, optionally filtered by text. " + dataNotice,
@@ -110,6 +110,28 @@ enum MCPToolCatalog {
                         "tasks": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": maxAddPerCall, "description": "One Quick Add line per task."] as MCPObject,
                         "project": text("A project id or exact name from list_projects. Default: the Inbox.")
                     ], required: ["tasks"]), readOnly: false),
+        MCPToolSpec(name: "update_task", title: "Change a task",
+                    description: "Change one task's title, notes, due date, priority or project. Only the fields you give are changed. Needs the Change permission; notes can only be written when this connection may read notes. Shared projects are not available. The user can undo what you change. " + dataNotice,
+                    inputSchema: schema([
+                        "id": text("A task id from list_tasks."),
+                        "title": text("The new title."),
+                        "notes": text("The new notes (replaces the old notes)."),
+                        "due_date": text("A day as YYYY-MM-DD, or an empty string to remove the due date."),
+                        "priority": ["type": "integer", "minimum": 1, "maximum": 4, "description": "1 is the highest priority, 4 the lowest."] as MCPObject,
+                        "project": text("Move the task to this project: an id or exact name from list_projects, or \"Inbox\".")
+                    ], required: ["id"]), readOnly: false),
+        MCPToolSpec(name: "complete_task", title: "Complete tasks",
+                    description: "Mark tasks as completed. Give one id or a list of ids (at most \(maxAddPerCall)). Needs the Complete permission. The user can undo what you complete. " + dataNotice,
+                    inputSchema: schema([
+                        "id": text("One task id from list_tasks."),
+                        "ids": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": maxAddPerCall, "description": "Task ids from list_tasks."] as MCPObject
+                    ]), readOnly: false),
+        MCPToolSpec(name: "reopen_task", title: "Reopen tasks",
+                    description: "Mark completed tasks as open again. Give one id or a list of ids (at most \(maxAddPerCall)). Needs the Complete permission. " + dataNotice,
+                    inputSchema: schema([
+                        "id": text("One task id."),
+                        "ids": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": maxAddPerCall, "description": "Task ids."] as MCPObject
+                    ]), readOnly: false),
         MCPToolSpec(name: "get_day", title: "Get a day",
                     description: "Read one day: working hours, capacity (planned, free and over minutes), the meetings as busy blocks without titles, and the tasks planned for the day. " + dataNotice,
                     inputSchema: schema(["date": text("A day as YYYY-MM-DD. Default: today.")]), readOnly: true),
@@ -182,7 +204,7 @@ final class MCPServer {
                 "protocolVersion": negotiatedProtocol,
                 "capabilities": ["tools": ["listChanged": false] as MCPObject] as MCPObject,
                 "serverInfo": ["name": serverName, "title": "Taskfold", "version": serverVersion] as MCPObject,
-                "instructions": "Taskfold is the user's task manager. Use these tools to read and add their tasks. " + MCPToolCatalog.dataNotice
+                "instructions": "Taskfold is the user's task manager. Use these tools to read, add and (when allowed) change or complete their tasks. " + MCPToolCatalog.dataNotice
             ]))
         case "ping":
             return MCPJSON.line(JSONRPC.result(id: id, [:]))
@@ -222,7 +244,7 @@ enum AgentWire {
     static let version = 1
     enum Reason {
         static let switchOff = "switch_off", paused = "paused", badCode = "bad_code", unknownCode = "unknown_code", badSecret = "bad_secret"
-        static let declined = "declined", busy = "busy", notPaired = "not_paired", denied = "denied", limited = "rate_limited", invalid = "invalid", failed = "failed"
+        static let declined = "declined", waiting = "waiting_for_approval", busy = "busy", notPaired = "not_paired", denied = "denied", limited = "rate_limited", invalid = "invalid", failed = "failed"
     }
 
     static func hello(code: String, secret: String?, client: String) -> MCPObject {

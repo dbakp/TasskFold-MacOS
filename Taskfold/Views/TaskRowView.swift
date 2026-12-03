@@ -370,6 +370,7 @@ struct TaskRowView: View, Equatable {
     private func hasMetadata(_ planning: TaskRowPlanningRead) -> Bool {
         cardProject != nil || dateText(planning) != nil || planning.deadline != nil || task["is_recurring"].flag || rowChildProgress.total > 0 || !task["comments"].list.isEmpty
             || (!listRow && !labelNames.isEmpty) || !task["attachments"].list.isEmpty || (TaskKind.mayComplete(task) && task.durationMinutes != nil) || store.dependencyIndicator(for: task) != nil
+            || AgentRuntime.shared.attribution(for: task.id) != nil
     }
     private enum DateRole { case overdue, today, tomorrow, thisWeek, later }
     private func dateRole(_ planning: TaskRowPlanningRead) -> DateRole {
@@ -472,6 +473,12 @@ struct TaskRowView: View, Equatable {
         if !task["attachments"].list.isEmpty {
             Image(systemName: "paperclip")
                 .accessibilityLabel(task["attachments"].list.count == 1 ? "1 attachment" : "\(task["attachments"].list.count) attachments")
+        }
+        // An agent wrote this task in the last day (Phase 11.7): a 10 pt plug and its short name, quiet, never crimson.
+        if let agent = AgentRuntime.shared.attribution(for: task.id) {
+            Label { Text(agent.shortName).lineLimit(1) } icon: { Image(systemName: "powerplug").font(.system(size: 10)) }
+                .foregroundStyle(isSelected ? selectedForeground.opacity(0.9) : DS.Palette.textTertiary)
+                .accessibilityLabel("Added by " + agent.shortName).accessibilityIdentifier("agentAttribution-" + task.id)
         }
         let labels = listRow ? [] : labelNames
         ForEach(Array(labels.prefix(2)), id: \.self) { name in
