@@ -275,6 +275,52 @@ Goal: make the Mac app the owner's daily driver at a world-class level, then bri
   - [ ] Not yet seen on a real iPad or iPhone.
 - [ ] **E. Owner items, together** (deferred by the owner on 3 December): server push reminders (hosted switch-on), the walk-past geofence test on a real iPhone, and whether to rebuild or drop the iOS Live Activity.
 
+### Phase 11: world-class, not just complete (proposed 3 December 2026; waiting for the owner's picks)
+Positioning: "Things-level craft, Todoist-level power, and an assistant that plans with you, privately, on Apple devices." Design review and mockups: `design-review/phase-11/` (`designer-review.md`, `mockup.html`). The test for every feature: would you pick Taskfold over Todoist because of it? Mac first, then iPhone and iPad; shared Core files byte-identical in both repos; one PR per repo per step; the everyday Release Mac app is rebuilt after each Mac merge once the owner has quit it.
+
+**Ranked features (designer's ranking)**
+1. **Schedule my day, linked two ways to Apple Calendar.** A proposal drawn as hatched blocks in the free gaps of the Day view; drag to adjust, Apply as one undo. Through EventKit, so Google and Outlook accounts already on the device work without OAuth. Moving a block moves the task; completing a task marks its event "✓"; a meeting landing on a block shows an overlap notice with Re-fit. Builds on `DayPlan` and the existing one-way "Show time blocks in Calendar".
+2. **Taskfold for AI agents (MCP), Mac.** A helper inside the app that Claude Desktop, Claude Code and other local agents start. Per-agent permissions (Read and Add on by default; Change and Complete opt-in; Delete never offered) and per-project scope, an activity log with Undo, and a quiet agent tag on tasks an agent touched. Nothing goes through Taskfold's servers; the Settings copy says that the agent's own cloud sees what it reads. Builds on `AutomationScope`. iPhone and iPad are served by App Intents for now.
+3. **Talk it out: live on-device voice capture.** Task cards form while you speak, with dates and projects parsed live; Add all as one undo. On-device speech only, never a server fallback. Builds on Brain dump and the Quick Add parser.
+4. **Switch in one minute.** Import from Apple Reminders, TickTick (CSV) and Things (Mac, through Apple Events), next to the existing Todoist import: one sheet, a preview of what maps to what, one undo, and re-import without duplicates.
+5. **Your day at a glance.** A morning card and a wrap-up card on Today, computed facts only (no model): what's due, meetings, what to drop, "Plan it".
+6. **Siri and Live Activity.** Interactive Siri results for Add and "What's left today"; a Live Activity rebuilt for running focus sessions only.
+7. **Three craft moments.** The day ring closes with a two-note sound, completed rows fold away, and a better empty Today.
+
+**Cut from this phase:** a chat panel; silent automatic re-arranging of the day when a meeting lands; a local MCP server on iOS; a separate evening review (Shutdown exists); an iPhone Duo layout (one acceptance check only); voice corrections, AI time estimates and multi-day scheduling (later).
+
+**Build steps**
+- [ ] 11.1 Core (both): schedule proposal and calendar link (`SchedulePlan.swift`, `CalendarLink.swift`), unit tests, no UI.
+- [ ] 11.2 Mac: Schedule my day on the Day view: ghost blocks, drag, panel, Apply and undo.
+- [ ] 11.3 Mac: two-way link: read back moves and deletions, toasts, overlap notice, Re-fit.
+- [ ] 11.4 iOS: Schedule my day and the two-way link on iPhone (proposal sheet, long-press drag); iPad Day view shows the proposal.
+- [ ] 11.5 Core (both): agent access (`AgentAccess.swift`): connections, scope and project checks, bulk and rate guards, activity log, compensating undo.
+- [ ] 11.6 Mac: the `taskfold-mcp` helper and transport, pairing, read and add tools.
+- [ ] 11.7 Mac: Agents Settings tab, connect sheet, change and complete tools, activity log with Undo, row attribution.
+- [ ] 11.8 Core (both): import mapping for Reminders, TickTick and Things, and the preview, tested with fixtures.
+- [ ] 11.9 Mac: import sheet with four sources (Things through Apple Events).
+- [ ] 11.10 iOS: import sheet with Reminders and TickTick; the Things card points to the Mac.
+- [ ] 11.11 Core (both): live capture (`LiveCapture.swift`): segment timing, cue words, proposals.
+- [ ] 11.12 Mac, then iOS: the live voice sheet (one PR each).
+- [ ] 11.13 Both: day at a glance (`Briefing.swift`) and the Today cards.
+- [ ] 11.14 iOS: Siri snippets and the focus-session Live Activity (replaces the dismiss-only stub).
+- [ ] 11.15 Both: craft: ring close, the fold, empty Today, the two-note sound.
+
+**Decisions for the owner (designer's default in bold)**
+1. Where Agents live in Settings: **a sixth tab, "Agents"**, or a section inside Privacy.
+2. Default permissions for a new agent: **Read and Add on; Change and Complete opt-in; Delete never offered.**
+3. A hosted connector for ChatGPT and claude.ai on the web: **not in Phase 11**; later, after hosted-service sign-off.
+4. "Added by" attribution: **Mac only at first**, synced later.
+5. Linked calendar events are named: **the task title** (a "Busy" option later).
+6. A completed task's event: **kept, prefixed "✓ "**, or removed.
+7. iOS Live Activity (from step E): **rebuild it for focus sessions only.**
+8. Things import needs an Apple Events exception: **build it**; ship it in the direct, notarised build if the Mac App Store rejects it.
+9. The fold completion animation: **yes** (Reduce Motion keeps the fade).
+10. A morning briefing notification: **off**; the card only.
+11. Build order: **11.1 to 11.15 as listed.**
+
+**Risks:** agents send what they read to their own cloud (said plainly in Settings; notes and shared projects off by default); prompt injection through shared task text (shared projects excluded by default); the agent helper and Things import may only be allowed outside the Mac App Store; task titles appearing in shared work calendars (decision 5); EventKit echo loops between devices (last-written comparison in Core). Owner-blocked and outside these steps: the notarised Mac build and TestFlight (paid Apple Developer Program, Phase 5), which is also the likely channel for Agents and Things import; server push reminders (step E). Nothing Apple-signed (Siri, Live Activity on a device) can be proven until that program is paid for.
+
 ### Mac first run (design review mac-r2, 19 November 2026)
 - [x] **PR 1, first-run fixes** ([Mac #199](https://github.com/dbakp/TasskFold-MacOS/pull/199), [iOS #211](https://github.com/dbakp/TaskFold-iOS/pull/211)):
   - [x] CAL-1 and CAL-2: the setup banner sits in the detail column, can be closed and says "Widgets can’t see your tasks yet. Your tasks are safe." Debug builds without an App Group hide it.
