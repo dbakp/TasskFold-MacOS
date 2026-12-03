@@ -311,10 +311,10 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
 - [x] 11.10 iOS: import sheet with Reminders and TickTick; the Things card points to the Mac. (iOS #300: Settings ▸ Account ▸ Import…, Todoist inside the sheet, form sheet on iPad, 8 UI tests.)
   - [ ] Polish: on iPad the form sheet cuts the mapping table short and leaves empty space below it; let the sheet grow (fold into 11.15).
 - [x] 11.11 Core (both): live capture (`LiveCapture.swift`): segment timing, cue words, proposals. (Mac #288, iOS #302: splits on a 1.2 s pause or a cue word, reuses the Quick Add parser, 23 tests; "at nine" reads as 9:00, "next week" is not a cue.)
-- [ ] 11.12 Mac, then iOS: the live voice sheet (one PR each).
+- [x] 11.12 Mac, then iOS: the live voice sheet (one PR each).
   - [x] Mac (#290): the Quick Add microphone on an empty field opens the listening sheet; cards form live, tidy-up with Undo, Add as one undo; 7 UI tests from a scripted transcript. "Keep talking" after stop is cut (capture can't resume). The real microphone path compiles but is untested; check it by hand.
   - [x] Fix (#291): #290 regenerated the project with the stale generator, which dropped two files from the widgets and broke the Release build of main. Restored; agents now hand-patch the project file only.
-  - [ ] iOS: the same sheet, plus a long-press on "+".
+  - [x] iOS: the same sheet as a large-detent sheet on iPhone and a form sheet on iPad; the microphone in Quick Add (empty title opens it, with text keeps dictation) and a hold on the iPhone "+" (about 0.65 s, without moving) open it (iOS #305). 9 UI tests from a scripted transcript. The real microphone path compiles but is untested; check it by hand on a device.
 - [ ] 11.13 Both: day at a glance (`Briefing.swift`) and the Today cards.
 - [ ] 11.14 iOS: Siri snippets and the focus-session Live Activity (replaces the dismiss-only stub).
 - [ ] 11.15 Both: craft: ring close, the fold, empty Today, the two-note sound.
