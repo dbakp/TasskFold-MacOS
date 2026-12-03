@@ -307,8 +307,9 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
   - [ ] Check the TickTick reader against a real TickTick backup file (the column and repeat formats were written from memory).
 - [x] 11.9 Mac: one import sheet with four sources (Todoist, Things through Apple Events, TickTick backup, Reminders) under File ▸ Import… and Settings ▸ Account; preview with "Needs a look", one undo for the whole import, re-import adds nothing twice ([Mac #284](https://github.com/dbakp/TasskFold-MacOS/pull/284)). 8 UI tests on demo data; never touches real Reminders or Things.
   - [ ] Owner: a sandboxed or App Store build needs the entitlement `com.apple.security.temporary-exception.apple-events` for `com.culturedcode.ThingsMac` (not committed). The Things and Reminders readers haven't run against real data yet (Things isn't installed here).
-  - [ ] The preview's summary and its Import button count tasks differently (11 vs 14).
-- [ ] 11.10 iOS: import sheet with Reminders and TickTick; the Things card points to the Mac.
+  - [x] The preview's summary and its Import button count tasks differently (11 vs 14). Fixed: the button reads "Import 11 Tasks and 3 Subtasks", from one Core wording helper (Mac #286).
+- [x] 11.10 iOS: import sheet with Reminders and TickTick; the Things card points to the Mac. (iOS #300: Settings ▸ Account ▸ Import…, Todoist inside the sheet, form sheet on iPad, 8 UI tests.)
+  - [ ] Polish: on iPad the form sheet cuts the mapping table short and leaves empty space below it; let the sheet grow (fold into 11.15).
 - [ ] 11.11 Core (both): live capture (`LiveCapture.swift`): segment timing, cue words, proposals.
 - [ ] 11.12 Mac, then iOS: the live voice sheet (one PR each).
 - [ ] 11.13 Both: day at a glance (`Briefing.swift`) and the Today cards.
