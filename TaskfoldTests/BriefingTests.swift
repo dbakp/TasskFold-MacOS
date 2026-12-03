@@ -171,6 +171,52 @@ final class BriefingTests: XCTestCase {
         XCTAssertEqual(outcome("08:00", tasks: [task("a", minutes: 60)], hours: nil).morning?.plan.text, "1 planned, 1h")
     }
 
+
+    // MARK: The card and the Today ring never disagree
+
+    /// The ring as Today draws it for the same day, events and hours.
+    func ring(_ tasks: [Record], events: [PlannerEvent], connected: Bool, hours: WorkingHours? = WorkingHours()) -> TodayRing {
+        DayPlan.todayRing(tasks, events: connected ? events : [], on: at(thu, "08:00"), hours: hours, calendar: calendar)
+    }
+    func assertAgrees(_ tasks: [Record], connected: Bool, hours: WorkingHours? = WorkingHours(), file: StaticString = #filePath, line: UInt = #line) {
+        let card = outcome("08:00", tasks: tasks, connected: connected, hours: hours).morning
+        let ring = ring(tasks, events: meetings, connected: connected, hours: hours)
+        XCTAssertEqual(card?.plannedMinutes, ring.plannedMinutes, file: file, line: line)
+        XCTAssertEqual(card?.freeMinutes, ring.hasWorkingHours ? ring.freeMinutes : nil, file: file, line: line)
+        XCTAssertEqual(card?.overMinutes, ring.overMinutes, file: file, line: line)
+        guard let free = card?.freeMinutes, let plan = card?.plan else { return }
+        if ring.overMinutes > 0 {
+            XCTAssertTrue(plan.text.contains("about \(DayPlan.duration(ring.overMinutes)) more than your free time"), plan.text, file: file, line: line)
+            XCTAssertEqual(plan.tone, .warning, file: file, line: line)
+        } else if free > ring.plannedMinutes, ring.plannedMinutes > 0 {
+            XCTAssertTrue(plan.text.contains("fits with \(DayPlan.duration(free - ring.plannedMinutes)) to spare"), plan.text, file: file, line: line)
+        }
+        // The agenda's capacity is the ring's free time, with or without the calendar.
+        let agenda = card?.agenda?.text ?? ""
+        XCTAssertTrue(agenda.contains(connected ? "\(DayPlan.duration(free)) free" : "\(DayPlan.duration(free)) of working hours"), agenda, file: file, line: line)
+    }
+    func testCardFiguresEqualTheRingWithAndWithoutTheCalendarAndWhenOverbooked() {
+        let fits = [task("a", minutes: 120), task("b", minutes: 90), task("c", minutes: 75)]
+        let over = [task("a", minutes: 240), task("b", minutes: 90), task("c", minutes: 75)]
+        assertAgrees(fits, connected: true)
+        assertAgrees(fits, connected: false)
+        assertAgrees(over, connected: true)
+        assertAgrees(over, connected: false)
+        assertAgrees([task("a"), task("b")], connected: true)
+        // Hours that leave no free time, and a day with no hours at all.
+        assertAgrees(fits, connected: true, hours: nil)
+        XCTAssertEqual(outcome("08:00", tasks: fits, connected: false).morning?.agenda?.text, "8h of working hours")
+        XCTAssertEqual(outcome("08:00", tasks: fits, connected: false).morning?.plan.text, "3 planned, 4h 45m · fits with 3h 15m to spare")
+    }
+    func testCardCountsTheSameTasksAsTheRingWhenSomeAreAlreadyDone() {
+        var done = task("done", minutes: 60); done["completed"] = .bool(true)
+        let tasks = [task("a", minutes: 60), task("b", minutes: 30), done]
+        let card = outcome("08:00", tasks: tasks).morning
+        let ring = ring(tasks, events: meetings, connected: true)
+        XCTAssertEqual(card?.plannedMinutes, ring.plannedMinutes)
+        XCTAssertEqual(card?.plan.text, "3 planned, 2h 30m · fits with 3h to spare")
+    }
+
     // MARK: The agenda line
 
     func testAgendaLineCountsMeetingsAndFreeTime() {
