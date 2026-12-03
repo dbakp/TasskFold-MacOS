@@ -287,10 +287,6 @@ struct CalendarView: View {
             guard store.canApplyHistory(request), let manager = workspace.undoManager, manager.canUndo else { return false }
             manager.undo()
             return store.redoStack.last?.id == request.entry
-        }, fitDay: { fit, tasks in
-            var saved = false
-            workspace.run("Fit My Day") { saved = store.applyDayFit(fit, tasks: tasks) }
-            return saved
         }, proposal: proposal, scheduleDay: { plan in
             // Start times through the normal Store path as one undo group: ⌘Z reverts every block, and the one-way Calendar writer
             // (when "Time blocks in Calendar" is on) follows the tasks.
