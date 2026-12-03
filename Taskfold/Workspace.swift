@@ -241,6 +241,12 @@ final class Workspace {
                                              session: store.backend.reminderSessionIncarnation, project: project, initialText: text)
         } catch { store.error = error.localizedDescription }
     }
+    /// Live voice capture ("Talk it out"): the listening sheet, opened from the microphone in Quick Add.
+    var liveCapture: LiveCaptureRequest?
+    func openLiveCapture(project: String = "") {
+        guard store.signedIn else { return }
+        liveCapture = LiveCaptureRequest(workspace: WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration), project: project)
+    }
     func openSmartReschedule() {
         guard store.signedIn else { return }
         smartReschedule = SmartRescheduleRequest(workspace: WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration))

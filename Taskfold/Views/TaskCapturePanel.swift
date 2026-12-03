@@ -49,6 +49,9 @@ struct TaskCapturePanel: View {
     var manualChoices: Binding<[String: JSON]>?
     /// A quiet line of key hints under the footer (the global panel only).
     var hint: String?
+    /// The in-app composer shows a microphone: with an empty title it opens the live voice sheet ("Talk it out");
+    /// with text it starts the system's on-device dictation in the title.
+    var showsMicrophone = false
     /// Place names this account asked for before, read once when the composer opens.
     @State private var placeNames: [String] = []
     @FocusState private var focused: Bool
@@ -227,9 +230,31 @@ struct TaskCapturePanel: View {
                 .textContentType(nil)
                 .background(QuickAddFieldQuieter(focused: focused))
                 .overlay { QuickAddHighlightOverlay(text: field, spans: spans).allowsHitTesting(false).accessibilityHidden(true) }
+            if showsMicrophone { microphoneButton(effective: effective) }
         }
         .referenceCompletions(text: fieldBinding, selection: .constant(nil), choices: $choices, declined: $declined, context: parseContext, focused: focused, task: baseTask, onChoose: { focused = true }, submit: submitInWorkspace, submitsFromKeyboard: true,
                              fieldSelection: { fieldEditor()?.selectedRange() }, placeCaret: { placeCaret($0) })
+    }
+
+    private func microphoneButton(effective: Record) -> some View {
+        let empty = field.isEmpty
+        return Button {
+            if empty {
+                // The composer closes first, so the sheet is presented by the window itself (like Brain dump).
+                flushDraft()
+                let project = effective.string("project_id")
+                close()
+                DispatchQueue.main.async { workspace.openLiveCapture(project: project) }
+            } else {
+                focused = true
+                NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
+            }
+        } label: {
+            Image(systemName: "mic").font(.system(size: 14)).foregroundStyle(DS.Palette.textSecondary).frame(width: 24, height: 24).contentShape(.rect)
+        }
+        .buttonStyle(.plain).pointerStyle(.link).padding(.top, -1)
+        .help(empty ? "Talk it out: say your tasks and they are added on this Mac" : "Dictate into the title, on this Mac")
+        .accessibilityLabel(empty ? "Talk it out" : "Dictate").accessibilityIdentifier("quickAddMic")
     }
 
     // MARK: Property chips
@@ -520,7 +545,7 @@ struct QuickAddCaptureHost: View {
         .map { [QuickPlaceRequest.acceptKey: String($0.dropFirst("--quick-add-place=".count))] } ?? [:]
     var body: some View {
         TaskCapturePanel(text: $text, declined: $declined, choices: $choices, prompt: TaskCapturePanel.teachingPrompt,
-                         context: workspace.quickEntryContext(), task: workspace.captureTask(date: Date()), submit: {})
+                         context: workspace.quickEntryContext(), task: workspace.captureTask(date: Date()), submit: {}, showsMicrophone: true)
     }
 }
 #endif

@@ -90,9 +90,9 @@
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Taskfold asks Things for your areas, projects and to-dos when you choose Import and pick Things. It only reads them, and only while you import.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Taskfold uses the microphone only when you tap Record to dictate text or to record an audio comment on a task. A recording stays private on this device until you review who can listen and choose to publish it.</string>
+	<string>Taskfold turns what you say into tasks on this device. It uses the microphone only while you talk or dictate, or record an audio comment on a task; audio is never sent to a server, and a recording stays private on this device until you review who can listen and choose to publish it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Use on-device speech recognition to create an editable transcript. Taskfold does not send recordings to a cloud transcription service.</string>
+	<string>Taskfold turns what you say into tasks on this device. Speech is recognised on this Mac and is never sent to a cloud transcription service.</string>
 	<key>TaskfoldWebhooksEnabled</key>
 	<true/>
 	<key>TaskfoldAutomationEnabled</key>
