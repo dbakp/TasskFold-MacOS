@@ -458,7 +458,7 @@ struct ImportSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(DS.Palette.success).accessibilityHidden(true)
-                Text("Added \(ImportWording.items(tasks: receipt.tasks, subtasks: receipt.subtasks))" + (receipt.projects > 0 ? " and \(receipt.projects) project\(receipt.projects == 1 ? "" : "s")" : "") + " from \(receipt.source.title).")
+                Text(ImportWording.added(tasks: receipt.tasks, subtasks: receipt.subtasks, projects: receipt.projects, from: receipt.source.title))
                     .font(.system(size: 15, weight: .semibold))
             }.accessibilityElement(children: .combine).accessibilityIdentifier("importDone")
             Text("It is one step: Undo, or ⌘Z in the task window, removes all of it. Importing the same \(receipt.source == .ticktick ? "file" : "list") again only adds what is new.").foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true)

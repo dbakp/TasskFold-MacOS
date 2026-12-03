@@ -267,7 +267,12 @@ final class ImportMappingTests: XCTestCase {
         XCTAssertEqual(preview.counts.recurring, 1)
         XCTAssertEqual(preview.counts.completedSkipped, 4)
         XCTAssertEqual(preview.taskTotal, 8)
-        XCTAssertEqual(preview.importTitle, "Import 8 Tasks")
+        // The button counts what the summary calls tasks and names the subtasks that come with them.
+        XCTAssertEqual(preview.importTitle, "Import 6 Tasks and 2 Subtasks")
+        XCTAssertEqual(ImportWording.items(tasks: 1, subtasks: 1, capitalized: true), "1 Task and 1 Subtask")
+        XCTAssertEqual(ImportWording.items(tasks: 0, subtasks: 0, capitalized: true), "0 Tasks")
+        XCTAssertEqual(ImportWording.added(tasks: 6, subtasks: 2, projects: 4, from: "Things"), "Added 6 tasks, 2 subtasks and 4 projects from Things.")
+        XCTAssertEqual(ImportWording.added(tasks: 1, subtasks: 0, projects: 0, from: "TickTick"), "Added 1 task from TickTick.")
         func count(_ from: String, _ to: String) -> Int? { preview.rows.first { $0.from == from && $0.to == to }?.count }
         XCTAssertEqual(count("Areas", "Projects"), 2)
         XCTAssertEqual(count("Projects", "Sub-projects"), 1)
