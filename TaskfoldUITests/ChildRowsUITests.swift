@@ -130,6 +130,18 @@ final class ChildRowsUITests: XCTestCase {
         XCTAssertTrue(eventually { childSummary(app).contains("0 of 5") }, "⌘[ lifts it back to the list")
     }
 
+    /// ⌥⌘→ and ⌥⌘← are layout-independent twins of ⌘] and ⌘[ when the list has focus.
+    @MainActor func testIndentAndOutdentWithArrowShortcuts() throws {
+        let app = launch(); defer { app.terminate() }
+        click(app, catering)
+        app.typeKey(.rightArrow, modifierFlags: [.command, .option])
+        XCTAssertTrue(eventually { childSummary(app).contains("0 of 6") }, "⌥⌘→ indents under the task above\n" + app.debugDescription)
+        app.buttons["expand-" + parent].click()
+        click(app, catering)
+        app.typeKey(.leftArrow, modifierFlags: [.command, .option])
+        XCTAssertTrue(eventually { childSummary(app).contains("0 of 5") }, "⌥⌘← lifts it back")
+    }
+
     /// Indent also works while the details popover is open (its title field is focused, as it is on opening).
     @MainActor func testIndentWithDetailsOpen() throws {
         let app = launch(); defer { app.terminate() }

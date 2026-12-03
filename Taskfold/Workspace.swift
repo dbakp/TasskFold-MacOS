@@ -139,7 +139,10 @@ final class Workspace {
     }
     private var navigationMemory: [SidebarItem: NavigationMemory] = [:]
     var navigationSubtitle = ""
+    /// A sheet that owns the window while it is open (Weekly Review) names it here, so the title bar does not keep the view behind it.
+    var sheetTitle: String?
     var navigationTitle: String {
+        if let sheetTitle { return sheetTitle }
         switch section {
         case .calendar: return "Calendar"
         case .someday: return "Someday"

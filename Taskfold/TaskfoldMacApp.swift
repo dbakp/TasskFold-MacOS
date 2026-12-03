@@ -311,7 +311,8 @@ struct TaskfoldCommands: Commands {
             // Space and Return are handled by the focused list itself so typing in text fields is never intercepted.
             Button(completeTitle) { workspace.toggle(workspace.actionSelection) }.keyboardShortcut("k", modifiers: [.command, .shift]).disabled(workspace.actionSelection.isEmpty)
             Button("Edit Task") { if let id = workspace.actionSelection.first, workspace.actionSelection.count == 1 { workspace.open(id) } }.keyboardShortcut("e", modifiers: .command).disabled(workspace.actionSelection.count != 1)
-            // Child rows: ⌘] nests the task under the one above it, ⌘[ lifts it one level.
+            // Child rows: ⌘] nests the task under the one above it, ⌘[ lifts it one level. ⌥⌘→ / ⌥⌘← do the same from the focused list
+            // (AppKitTaskTableView.keyDown), for keyboards that cannot type the brackets; a menu item shows only one shortcut.
             Button("Indent Task") { if let id = workspace.actionSelection.first, workspace.actionSelection.count == 1 { workspace.indentTask(id) } }
                 .keyboardShortcut("]", modifiers: .command).disabled(workspace.actionSelection.count != 1 || !workspace.canIndent(workspace.actionSelection.first ?? ""))
             Button("Outdent Task") { if let id = workspace.actionSelection.first, workspace.actionSelection.count == 1 { workspace.outdentTask(id) } }

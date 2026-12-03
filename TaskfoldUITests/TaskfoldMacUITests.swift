@@ -6133,4 +6133,22 @@ extension TaskfoldMacUITests {
         XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
         XCTAssertEqual(try noteProofTables(), before); XCTAssertEqual(try noteProofCache(), cache)
     }
+
+    /// The Weekly Review sheet must not leave the title of the view behind it (here Inbox/Today/a project) in the window's title bar.
+    @MainActor func testWeeklyReviewWindowTitle() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--child-rows-fixture"]; app.launch(); defer { app.terminate() }
+        let tools = app.menuButtons["sidebarTools"].firstMatch.exists ? app.menuButtons["sidebarTools"].firstMatch : app.descendants(matching: .any)["sidebarTools"].firstMatch
+        XCTAssertTrue(tools.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertNotEqual(app.windows.firstMatch.title, "Weekly Review", "Before opening, the window shows its own view")
+        tools.click(); app.menuItems["Weekly review"].firstMatch.click()
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 8), "The review is open\n" + app.debugDescription)
+        let end = Date().addingTimeInterval(5)
+        while app.windows.firstMatch.title != "Weekly Review", Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        XCTAssertEqual(app.windows.firstMatch.title, "Weekly Review", app.debugDescription)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5), "Escape closes the review")
+        let back = Date().addingTimeInterval(5)
+        while app.windows.firstMatch.title == "Weekly Review", Date() < back { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        XCTAssertNotEqual(app.windows.firstMatch.title, "Weekly Review", "Closing restores the view's title")
+    }
 }
