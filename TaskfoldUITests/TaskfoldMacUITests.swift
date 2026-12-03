@@ -723,6 +723,96 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(app.waitUntil(timeout: 8) { (0..<5).allSatisfy { !app.descendants(matching: .any)["plannerBlock-schedule-\($0)"].firstMatch.exists } }, "⌘Z removes every block in one step")
     }
 
+    // MARK: Two-way Calendar link (Phase 11.3). `--calendar-link-fixture` swaps EventKit for an in-memory calendar (never the real one) and
+    // adds a "Calendar Fixture" menu to the probe app that changes it "from another app".
+
+    private struct FixtureEvent { var title: String; var start: String; var end: String; var taskID: String }
+    private func fixtureEvents(_ app: XCUIApplication) -> [FixtureEvent] {
+        let element = app.descendants(matching: .any)["calendarFixtureEvents"].firstMatch
+        guard element.exists else { return [] }
+        return element.label.split(separator: "\n").compactMap { line in
+            let parts = line.components(separatedBy: "|")
+            return parts.count == 4 ? FixtureEvent(title: parts[0], start: parts[1], end: parts[2], taskID: parts[3]) : nil
+        }
+    }
+    private func appliedLinkedDay() -> XCUIApplication {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture", "--calendar-link-fixture"]; app.launch()
+        XCTAssertTrue(scheduleGhost(app, 0).waitForExistence(timeout: 15))
+        app.descendants(matching: .any)["scheduleApply"].firstMatch.click()
+        XCTAssertTrue(app.descendants(matching: .any)["plannerBlock-schedule-0"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.waitUntil(timeout: 25) { self.fixtureEvents(app).count == 5 }, "Apply writes five events to the fake calendar")
+        return app
+    }
+    private func toast(_ app: XCUIApplication, containing text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+    }
+    private func clock(_ text: String, plusMinutes minutes: Int) -> String {
+        let parts = text.split(separator: ":").compactMap { Int($0) }; let total = parts[0] * 60 + parts[1] + minutes
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+
+    /// An event moved in another calendar app: the task's time follows, with "Moved to … from Calendar · Undo", and nothing echoes back.
+    @MainActor func testCalendarLinkEventMovedFollowsTask() throws {
+        let app = appliedLinkedDay(); defer { app.terminate() }
+        let before = fixtureEvents(app)[0]
+        app.menuBars.menuBarItems["Calendar Fixture"].click()
+        app.menuBars.menuItems["Move Earliest Event 60 Minutes Later"].click()
+        let target = clock(before.start, plusMinutes: 60)
+        XCTAssertTrue(toast(app, containing: "Moved to \(target) from Calendar").waitForExistence(timeout: 15), "The toast names the new time")
+        let block = app.descendants(matching: .any)["plannerBlock-" + before.taskID].firstMatch
+        XCTAssertTrue(app.waitUntil(timeout: 8) { block.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@", target, target)).firstMatch.exists }, "The block follows the event")
+        XCTAssertTrue(app.buttons["Undo"].exists || toast(app, containing: "Undo").exists, "The toast offers Undo")
+        // No echo: the calendar keeps the time it was given.
+        try? Thread.sleep(forTimeInterval: 4)
+        XCTAssertEqual(fixtureEvents(app).first { $0.taskID == before.taskID }?.start, target)
+    }
+
+    /// An event deleted elsewhere: the task keeps its date and loses its time; it is never deleted.
+    @MainActor func testCalendarLinkEventDeletedUnschedulesTask() throws {
+        let app = appliedLinkedDay(); defer { app.terminate() }
+        let gone = fixtureEvents(app)[0]
+        app.menuBars.menuBarItems["Calendar Fixture"].click()
+        app.menuBars.menuItems["Delete Earliest Event"].click()
+        XCTAssertTrue(toast(app, containing: "(event removed)").waitForExistence(timeout: 15), "The toast says the event was removed")
+        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["plannerBlock-" + gone.taskID].firstMatch, timeout: 8), "The task has no time any more")
+        app.plannerMenuCommand("plannerShowAllDay")
+        XCTAssertTrue(app.descendants(matching: .any)["plannerAllDay-" + gone.taskID].firstMatch.waitForExistence(timeout: 8), "It is still planned for the day")
+        XCTAssertEqual(fixtureEvents(app).count, 4)
+    }
+
+    /// Completing a linked task writes "✓ " in front of the event title and keeps its time; reopening takes the prefix away.
+    @MainActor func testCalendarLinkCompleteWritesCheckPrefixAndReopenRemovesIt() throws {
+        let app = appliedLinkedDay(); defer { app.terminate() }
+        let first = fixtureEvents(app)[0]
+        let block = app.descendants(matching: .any)["plannerBlock-" + first.taskID].firstMatch
+        block.rightClick(); app.menuItems["Complete"].click()
+        XCTAssertTrue(app.waitUntil(timeout: 25) { self.fixtureEvents(app).first { $0.taskID == first.taskID }?.title == "✓ " + first.title }, "The event title starts with ✓")
+        let done = fixtureEvents(app).first { $0.taskID == first.taskID }
+        XCTAssertEqual([done?.start, done?.end], [first.start, first.end], "Its time is unchanged")
+        XCTAssertTrue(block.waitForExistence(timeout: 5), "The finished block stays on the grid, struck through")
+        block.rightClick(); app.menuItems["Reopen"].click()
+        XCTAssertTrue(app.waitUntil(timeout: 25) { self.fixtureEvents(app).first { $0.taskID == first.taskID }?.title == first.title }, "Reopening removes the prefix")
+    }
+
+    /// A meeting that lands on an applied block: "Overlaps Vendor call · Re-fit". Re-fit opens a proposal; nothing moves until Apply.
+    @MainActor func testCalendarLinkMeetingOverlapNoticeAndRefit() throws {
+        let app = appliedLinkedDay(); defer { app.terminate() }
+        let before = fixtureEvents(app)
+        XCTAssertFalse(app.descendants(matching: .any)["appliedOverlapNotice"].firstMatch.exists)
+        app.menuBars.menuBarItems["Calendar Fixture"].click()
+        app.menuBars.menuItems["Add Vendor Call Over First Block"].click()
+        let notice = app.descendants(matching: .any)["appliedOverlapNotice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertTrue((notice.value as? String ?? notice.label).contains("Overlaps Vendor call"), notice.label)
+        app.descendants(matching: .any)["appliedOverlapRefit"].firstMatch.click()
+        XCTAssertTrue(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch.waitForExistence(timeout: 5), "Re-fit opens a proposal")
+        try? Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(fixtureEvents(app).map { "\($0.title)|\($0.start)" }, before.map { "\($0.title)|\($0.start)" }, "Nothing moves until Apply")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch, timeout: 5))
+        XCTAssertEqual(fixtureEvents(app).map { "\($0.title)|\($0.start)" }, before.map { "\($0.title)|\($0.start)" })
+    }
+
     /// ⌫ takes the selected ghost out of the proposal; the headline and the panel follow, and Apply never schedules it.
     @MainActor func testScheduleMyDayDeleteRemovesGhost() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture"]; app.launch(); defer { app.terminate() }

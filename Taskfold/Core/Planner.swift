@@ -192,10 +192,11 @@ enum TaskPlanner {
         guard minutes > 0, let bounds = calendar.dateInterval(of: .day, for: day) else { return [] }
         return stride(from: bounds.start.timeIntervalSinceReferenceDate, to: bounds.end.timeIntervalSinceReferenceDate, by: Double(minutes * 60)).map { Date(timeIntervalSinceReferenceDate: $0) }
     }
-    static func blocks(_ tasks: [Record], on day: Date, calendar: Calendar = .current) -> [PlannerBlock] {
+    /// `includeCompleted` keeps finished tasks on the grid (struck through, as Calendar keeps their "✓ " event); only tasks with a duration.
+    static func blocks(_ tasks: [Record], on day: Date, includeCompleted: Bool = false, calendar: Calendar = .current) -> [PlannerBlock] {
         guard let bounds = calendar.dateInterval(of: .day, for: day) else { return [] }
         let raw = tasks.compactMap { task -> PlannerBlock? in
-            guard !task.completed, let start = TaskPlanning.start(task, calendar: calendar) else { return nil }
+            guard includeCompleted || !task.completed, !(includeCompleted && task.completed && task.durationMinutes == nil), let start = TaskPlanning.start(task, calendar: calendar) else { return nil }
             let end = task.durationMinutes.map { start.addingTimeInterval(Double($0) * 60) }
             if let end { guard start < bounds.end && end > bounds.start else { return nil } }
             else { guard start >= bounds.start && start < bounds.end else { return nil } }

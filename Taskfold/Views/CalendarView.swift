@@ -208,6 +208,7 @@ struct CalendarView: View {
             try? await Task.sleep(for: .milliseconds(500))
             if ScheduleFixture.overlap, let id = proposal.selected, let day = proposal.plan?.context.day, let at = calendar.date(bySettingHour: 10, minute: 10, second: 0, of: day) { proposal.move(id, to: at) }
             if ScheduleFixture.lifted { proposal.dragging = proposal.selected }
+            await CalendarLinkFixture.drive(store: store, workspace: workspace, proposal: proposal)
         }
         #endif
         .onChange(of: workspace.calendarMode) { _, _ in

@@ -190,6 +190,10 @@ protocol CalendarBlockStoring: Sendable {
 struct CalendarBlockOutcome: Equatable, Sendable {
     var created = 0, updated = 0, deleted = 0
     var mapping: [String: String] = [:]
+    /// What was written, so the caller can record it in the `CalendarLink.Ledger` once the write succeeded.
+    var plan = CalendarBlocks.Plan()
+    var desired: [CalendarBlocks.Block] = []
+    var createdIdentifiers: [String: String] = [:]
 }
 
 enum CalendarBlockSync {
@@ -201,7 +205,9 @@ enum CalendarBlockSync {
         let existing = try await store.markedEvents(calendarID: calendarID, window: window)
         let plan = CalendarBlocks.plan(desired: desired, existing: existing, mapping: mapping)
         var kept = plan.keep
-        if !plan.isEmpty { for (id, identifier) in try await store.apply(plan, calendarID: calendarID) { kept[id] = identifier } }
-        return CalendarBlockOutcome(created: plan.creates.count, updated: plan.updates.count, deleted: plan.deletes.count, mapping: kept)
+        var created: [String: String] = [:]
+        if !plan.isEmpty { created = try await store.apply(plan, calendarID: calendarID); for (id, identifier) in created { kept[id] = identifier } }
+        return CalendarBlockOutcome(created: plan.creates.count, updated: plan.updates.count, deleted: plan.deletes.count, mapping: kept,
+                                    plan: plan, desired: desired, createdIdentifiers: created)
     }
 }

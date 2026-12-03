@@ -19,6 +19,7 @@ struct TaskfoldMacApp: App {
         // restore "no windows" on the next launch. Ignore it for fixtures so every test starts with a window.
         let arguments = ProcessInfo.processInfo.arguments
         ChildRowsFixture.enableFlagIfRequested()
+        CalendarLinkFixture.install()
         // Preview launches state the accent explicitly so one capture cannot tint the next. Set before any view reads
         // it, and kept out of the real app's saved settings (FixtureDefaults).
         if let value = arguments.first(where: { $0.hasPrefix("--accent=") }) { FixtureDefaults.set(String(value.dropFirst("--accent=".count)), forKey: "accent") }
@@ -300,6 +301,15 @@ struct TaskfoldCommands: Commands {
             CommandMenu("Fixture") {
                 Button("Report Native Layout") { DebugDiagnostics.report(workspace) }
                     .keyboardShortcut("d", modifiers: [.command, .option, .control])
+            }
+        }
+        #endif
+        #if DEBUG
+        if CalendarLinkFixture.enabled {
+            CommandMenu("Calendar Fixture") {
+                Button("Move Earliest Event 60 Minutes Later") { CalendarLinkFixture.move(minutes: 60) }
+                Button("Delete Earliest Event") { CalendarLinkFixture.deleteEvent() }
+                Button("Add Vendor Call Over First Block") { CalendarLinkFixture.addMeeting(tasks: store.tasks) }
             }
         }
         #endif

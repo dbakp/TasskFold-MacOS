@@ -21,6 +21,9 @@ enum TimeGridBlockKind {
     case event(Color?)
     case task(ProjectHue)
     case suggestion(ProjectHue)
+    /// A placed task on the Day grid (Phase 11.3): the project colour at 17% over the ground with a 3 pt bar and ink text, a 12 pt
+    /// calendar glyph top right when an event is linked to it, and struck through in secondary ink when the task is done.
+    case applied(ProjectHue, linked: Bool, done: Bool)
 }
 
 /// A block's face. The caller sizes it (exactly duration × scale) and adds its own gestures and accessibility.
@@ -43,7 +46,7 @@ struct TimeGridBlock: View {
         Group {
             if compact {
                 HStack(spacing: 8) {
-                    Text(title).font(titleFont).lineLimit(1).foregroundStyle(titleColor)
+                    Text(title).font(titleFont).lineLimit(1).foregroundStyle(titleColor).strikethrough(isDone)
                     Text([time, detail].compactMap { $0 }.joined(separator: " · ")).font(timeFont).lineLimit(1).foregroundStyle(metaColor)
                     Spacer(minLength: 0)
                 }
@@ -51,17 +54,27 @@ struct TimeGridBlock: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(titleFont).lineLimit(height > 60 ? 2 : 1).foregroundStyle(titleColor)
+                    Text(title).font(titleFont).lineLimit(height > 60 ? 2 : 1).foregroundStyle(titleColor).strikethrough(isDone)
                     Text([time, detail].compactMap { $0 }.joined(separator: " · ")).font(timeFont).lineLimit(1).foregroundStyle(metaColor)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+        .padding(.trailing, isLinked ? 18 : 0)
         .padding(.leading, bar == nil ? 0 : 3)
-        .background(background, in: RoundedRectangle(cornerRadius: TimeGrid.cornerRadius, style: .continuous))
+        .background {
+            let shape = RoundedRectangle(cornerRadius: TimeGrid.cornerRadius, style: .continuous)
+            if case .applied = kind { shape.fill(DS.Palette.surface); shape.fill(background) } else { shape.fill(background) }
+        }
         .overlay(alignment: .leading) { if let bar { Rectangle().fill(bar).frame(width: 3) } }
         .overlay { border }
+        .overlay(alignment: .topTrailing) {
+            if case .applied(_, true, _) = kind {
+                Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(DS.Palette.textSecondary)
+                    .padding(.trailing, 6).padding(.top, 4).accessibilityHidden(true)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if let addEstimate, hovering {
                 Button(action: addEstimate) {
@@ -83,13 +96,17 @@ struct TimeGridBlock: View {
     /// Events carry a 3pt bar in their calendar's colour.
     private var bar: Color? {
         if case .event(let colour) = kind { return colour ?? DS.Palette.textTertiary }
+        if case .applied(let hue, _, let done) = kind { return done ? hue.color.opacity(0.55) : hue.color }
         return nil
     }
+    private var isLinked: Bool { if case .applied(_, true, _) = kind { return true }; return false }
+    private var isDone: Bool { if case .applied(_, _, true) = kind { return true }; return false }
     private var titleColor: Color {
         switch kind {
         case .event: DS.Palette.textPrimary
         case .task(let hue): hue.onColor
         case .suggestion: Color(brand: Brand.onSuggestion)
+        case .applied(_, _, let done): done ? DS.Palette.textSecondary : DS.Palette.textPrimary
         }
     }
     /// Full strength, not faded: the meta line is text too and must clear 4.5:1.
@@ -98,10 +115,12 @@ struct TimeGridBlock: View {
         case .event: DS.Palette.textSecondary
         case .task(let hue): hue.onColor
         case .suggestion: Color(brand: Brand.onSuggestion)
+        case .applied: DS.Palette.textSecondary
         }
     }
     private var background: Color {
         switch kind {
+        case .applied(let hue, _, _): hue.color.opacity(0.17)
         case .event: Color(brand: Brand.ink, opacity: Brand.eventOpacity.light, darkOpacity: Brand.eventOpacity.dark)
         case .task(let hue): hue.color
         case .suggestion(let hue): hue.color.opacity(Brand.suggestionOpacity)
@@ -113,6 +132,7 @@ struct TimeGridBlock: View {
         case .event: shape.strokeBorder(Color(brand: Brand.ink, opacity: 0.12, darkOpacity: 0.16), lineWidth: 0.5)
         case .task: EmptyView()
         case .suggestion(let hue): shape.strokeBorder(hue.color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+        case .applied: EmptyView()
         }
     }
 }

@@ -103,6 +103,14 @@ struct HourlyPlannerView: View {
                 }.padding(12).background(.regularMaterial)
             }
         }
+        #if DEBUG
+        .overlay(alignment: .bottomLeading) { if CalendarLinkFixture.enabled { CalendarFixtureProbe() } }
+        .task {
+            // Captures of the applied day start the grid at 8:00, whatever time it is.
+            guard CalendarLinkFixture.enabled else { return }
+            for _ in 0..<5 { try? await Task.sleep(for: .seconds(2)); timelineRequest = nil; try? await Task.sleep(for: .milliseconds(50)); timelineRequest = 8 }
+        }
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hourlyPlanner")
         .task(id: "\(store.userID)-\(TaskPlanner.dayKey(day))-\(busy.revision)") {
@@ -244,7 +252,57 @@ struct HourlyPlannerView: View {
             ScheduleProposalHeader(plan: plan, hue: { scheduleHue($0) }, calendarDenied: calendarDenied,
                                    apply: { applyProposal() }, discard: { proposal.discard() }, refit: { refitProposal() },
                                    allowCalendar: { settings = true }, addEstimates: nil)
-        } else { summary(reading) }
+        } else {
+            VStack(spacing: 0) {
+                summary(reading)
+                if let notice = appliedOverlapNotice(reading) { appliedOverlapBar(notice) }
+            }
+        }
+    }
+    /// "Now" for the overlap notice and Re-fit; fixtures are captured at any hour, so they use the start of the day.
+    private var rightNow: Date {
+        #if DEBUG
+        if ScheduleFixture.enabled { return bounds.start }
+        #endif
+        return Date()
+    }
+    /// A meeting that landed on an applied block today: "Overlaps Vendor call · Re-fit". Open, timed, estimated tasks only; blocks overlapping each other never count.
+    private func appliedOverlapNotice(_ reading: PlannerDayReading) -> String? {
+        guard proposal != nil, calendar.isDateInToday(day) else { return nil }
+        let blocks = reading.blocks.compactMap { block -> SchedulePlan.Block? in
+            guard let end = block.end, end > rightNow else { return nil }
+            return SchedulePlan.Block(taskID: block.task.id, start: block.start, end: end)
+        }
+        let overlaps = SchedulePlan.overlaps(of: blocks, events: events).filter { if case .event = $0.with { return true }; return false }
+        return SchedulePlan.notice(for: overlaps)
+    }
+    private func appliedOverlapBar(_ notice: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(Color.scheduleAmber).accessibilityHidden(true)
+            Text(notice.replacingOccurrences(of: " · Re-fit", with: "")).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.scheduleAmber).lineLimit(1)
+                .accessibilityIdentifier("appliedOverlapNotice")
+            Button("Re-fit") { refitApplied() }.buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(DS.Palette.accent).accessibilityIdentifier("appliedOverlapRefit")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, DS.Space.l).frame(height: 30).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.scheduleAmber.opacity(0.10))
+        .overlay(alignment: .bottom) { Rectangle().fill(DS.Palette.separator).frame(height: 0.5) }
+        .accessibilityElement(children: .contain)
+    }
+    /// Re-fit for applied blocks: propose the rest of the day again, from now. Blocks that have not started are offered new times;
+    /// nothing is written until Apply.
+    private func refitApplied() {
+        guard let proposal, calendar.isDateInToday(day) else { return }
+        let now = rightNow
+        let pool = tasks.map { task -> Record in
+            guard task.durationMinutes != nil, !task.completed, let start = TaskPlanning.start(task, calendar: calendar), start >= now else { return task }
+            var copy = task; for (key, value) in CalendarLink.unscheduleFields { copy[key] = value }; return copy
+        }
+        let plan = SchedulePlan.make(tasks: pool, events: events, on: day, hours: hours, eveningIDs: Set(store.planningState.evening), notBefore: now == bounds.start ? nil : now, calendar: calendar)
+        guard !plan.blocks.isEmpty else { feedback = "There is no free time left today to fit these."; feedbackRequest = nil; return }
+        proposal.begin(plan)
+        feedback = nil; feedbackRequest = nil
+        if let first = plan.blocks.first { timelineRequest = max(0, Int(first.start.timeIntervalSince(bounds.start) / 3600) - 1) }
     }
     private var calendarDenied: Bool {
         #if DEBUG
@@ -472,10 +530,13 @@ struct HourlyPlannerView: View {
     }
     private func timeline(_ reading: PlannerDayReading) -> some View {
         let ticks=reading.ticks,minutes=bounds.duration/60
+        // Finished tasks stay on the grid, struck through, like the "✓ " event Calendar keeps for them.
+        let finished = TaskPlanner.blocks(store.tasks.filter { $0.completed && $0.durationMinutes != nil && TaskKind.mayComplete($0) }, on: day, includeCompleted: true, calendar: calendar)
+        let base = finished.isEmpty ? reading.timeline : PlannerTimelineItem.layout(blocks: reading.blocks + finished, events: events, on: day, calendar: calendar)
         // While a proposal is open, ghosts, applied blocks and meetings share one column layout (ScheduleLaneLayout).
-        let shared = proposal?.plan.map { ScheduleLaneLayout.merge(reading.timeline, ghosts: $0.blocks, bounds: bounds) }
-        let items=shared?.items ?? reading.timeline
-        let lanes=shared?.laneCount ?? reading.laneCount,height=CGFloat(minutes)*scale+44
+        let shared = proposal?.plan.map { ScheduleLaneLayout.merge(base, ghosts: $0.blocks, bounds: bounds) }
+        let items=shared?.items ?? base
+        let lanes=shared?.laneCount ?? (base.map(\.laneCount).max() ?? 1),height=CGFloat(minutes)*scale+44
         return GeometryReader { geometry in
             let viewport=max(1,geometry.size.width-gutter),contentWidth=max(viewport,CGFloat(lanes)*140)
             VStack(alignment:.leading,spacing:0) {
@@ -746,6 +807,7 @@ private struct PlannerBlockCard: View {
     let addEstimate: () -> Void
     let removeTime: () -> Void
     @State private var resizing: CGFloat = 0
+    @State private var link = CalendarBlocksController.shared
     var body: some View {
         // The shared time-grid block: solid project colour, exactly start and duration; an open-ended task is dashed.
         let height = min(CGFloat(maxLength) * scale, CGFloat(block.renderLength) * scale + resizing)
@@ -755,13 +817,13 @@ private struct PlannerBlockCard: View {
         // A subtask block names its parent ("↳ Parent") where the project would be.
         let parentLine = store.parent(of: block.task.id).map { "↳ " + ($0.title.isEmpty ? "Untitled task" : $0.title) }
         TimeGridBlock(title: block.task.title, time: time, detail: block.end == nil ? "no estimate" : parentLine ?? project?.name,
-                      kind: block.end == nil ? .suggestion(hue) : .task(hue), height: height,
+                      kind: block.end == nil ? .suggestion(hue) : .applied(hue, linked: link.linkedTaskIDs.contains(block.task.id), done: block.task.completed), height: height,
                       addEstimate: block.end == nil && TaskKind.mayComplete(block.task) ? addEstimate : nil)
         .frame(width: width, height: max(1, height), alignment: .topLeading)
         .contentShape(.rect).onTapGesture(perform: open)
         .overlay(alignment: .bottom) {
-            if block.end != nil {
-                Capsule().fill(Color.white.opacity(0.7)).frame(width: min(30, width / 2), height: 3)
+            if block.end != nil && !block.task.completed {
+                Capsule().fill(hue.color.opacity(0.7)).frame(width: min(30, width / 2), height: 3)
                     .frame(maxWidth: .infinity, minHeight: 16, alignment: .bottom).padding(.bottom, 2).contentShape(.rect)
                     .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("planner-timeline")).onChanged { resizing = $0.translation.height }.onEnded { value in resizing = 0; resize(Int((value.translation.height / scale / 15).rounded()) * 15) })
                     .accessibilityLabel("Resize estimate for " + block.task.title)
@@ -774,18 +836,20 @@ private struct PlannerBlockCard: View {
         .accessibilityAction(named: "Schedule") { schedule() }
         .accessibilityAction(named: "15 minutes earlier") { move(-15) }
         .accessibilityAction(named: "15 minutes later") { move(15) }
-        .accessibilityAction(named: "Complete") { if TaskKind.mayComplete(block.task) { complete() } }
+        .accessibilityAction(named: block.task.completed ? "Reopen" : "Complete") { if TaskKind.mayComplete(block.task) { complete() } }
         .contextMenu {
-            if TaskKind.mayComplete(block.task) { Button("Complete", systemImage: "checkmark.circle", action: complete) }
+            if TaskKind.mayComplete(block.task) { Button(block.task.completed ? "Reopen" : "Complete", systemImage: block.task.completed ? "arrow.uturn.backward.circle" : "checkmark.circle", action: complete) }
             Button("Open task", action: open)
+            if !block.task.completed {
             Button("Schedule…", action: schedule)
             Button("15 minutes earlier") { move(-15) }
             Button("15 minutes later") { move(15) }
             if block.end != nil { Button("Add 15 minutes") { resize(15) }; Button("Remove 15 minutes") { resize(-15) } }
             Button("Move to all day", action: removeTime)
+            }
         }
         // Last, so the drag offset is the only thing that changes per finger movement (see PlannerBlockMove).
-        .modifier(PlannerBlockMove(scale: scale, lifted: resizing != 0, move: move))
+        .modifier(PlannerBlockMove(scale: scale, lifted: resizing != 0, enabled: !block.task.completed, move: move))
     }
 }
 
@@ -795,6 +859,7 @@ private struct PlannerBlockCard: View {
 private struct PlannerBlockMove: ViewModifier {
     let scale: CGFloat
     let lifted: Bool
+    var enabled = true
     let move: (Int) -> Void
     @State private var movement: CGFloat = 0
     private func steps(_ translation: CGFloat) -> Int { Int((translation / scale / 15).rounded()) * 15 }
@@ -809,7 +874,7 @@ private struct PlannerBlockMove: ViewModifier {
                 if case .second(true, let drag?) = value { move(steps(drag.translation.height)) }
             })
             #else
-            .gesture(moveGesture.onChanged { movement = $0.translation.height }.onEnded { value in movement = 0; move(steps(value.translation.height)) })
+            .gesture(moveGesture.onChanged { movement = $0.translation.height }.onEnded { value in movement = 0; move(steps(value.translation.height)) }, including: enabled ? .all : .none)
             #endif
             .offset(y: movement)
             .zIndex(movement == 0 && !lifted ? 0 : 1)
@@ -1004,7 +1069,7 @@ private struct PlannerSummarySurface: ViewModifier {
 enum PlannerFixtureSource {
     @MainActor static func events(on day: Date, live: [PlannerEvent]) -> [PlannerEvent] {
         #if DEBUG
-        if ScheduleFixture.enabled { return ScheduleFixture.events(on: day) }
+        if ScheduleFixture.enabled { return ScheduleFixture.events(on: day) + CalendarFixtureMirror.shared.meetings }
         if DayPlanFixture.enabled { return DayPlanFixture.events(on: day) + DayPlanFixture.allDayEvents(on: day) }
         #endif
         return live
