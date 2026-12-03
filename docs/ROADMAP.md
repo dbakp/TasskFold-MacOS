@@ -275,7 +275,7 @@ Goal: make the Mac app the owner's daily driver at a world-class level, then bri
   - [ ] Not yet seen on a real iPad or iPhone.
 - [ ] **E. Owner items, together** (deferred by the owner on 3 December): server push reminders (hosted switch-on), the walk-past geofence test on a real iPhone, and whether to rebuild or drop the iOS Live Activity.
 
-### Phase 11: world-class, not just complete (proposed 3 December 2026; waiting for the owner's picks)
+### Phase 11: world-class, not just complete (approved 3 December 2026 with all of the designer's defaults)
 Positioning: "Things-level craft, Todoist-level power, and an assistant that plans with you, privately, on Apple devices." Design review and mockups: `design-review/phase-11/` (`designer-review.md`, `mockup.html`). The test for every feature: would you pick Taskfold over Todoist because of it? Mac first, then iPhone and iPad; shared Core files byte-identical in both repos; one PR per repo per step; the everyday Release Mac app is rebuilt after each Mac merge once the owner has quit it.
 
 **Ranked features (designer's ranking)**
@@ -290,7 +290,7 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
 **Cut from this phase:** a chat panel; silent automatic re-arranging of the day when a meeting lands; a local MCP server on iOS; a separate evening review (Shutdown exists); an iPhone Duo layout (one acceptance check only); voice corrections, AI time estimates and multi-day scheduling (later).
 
 **Build steps**
-- [ ] 11.1 Core (both): schedule proposal and calendar link (`SchedulePlan.swift`, `CalendarLink.swift`), unit tests, no UI.
+- [x] 11.1 Core (both): schedule proposal and calendar link (`SchedulePlan.swift`, `CalendarLink.swift`), 41 unit tests, no UI ([Mac #269](https://github.com/dbakp/TasskFold-MacOS/pull/269), [iOS #287](https://github.com/dbakp/TaskFold-iOS/pull/287)). Rules: a task changed in Taskfold wins over a moved event; a completed task is left alone if its event is deleted; the platform layer saves the link ledger only after applying, and reconciles only after a successful calendar read.
 - [ ] 11.2 Mac: Schedule my day on the Day view: ghost blocks, drag, panel, Apply and undo.
 - [ ] 11.3 Mac: two-way link: read back moves and deletions, toasts, overlap notice, Re-fit.
 - [ ] 11.4 iOS: Schedule my day and the two-way link on iPhone (proposal sheet, long-press drag); iPad Day view shows the proposal.
@@ -306,7 +306,7 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
 - [ ] 11.14 iOS: Siri snippets and the focus-session Live Activity (replaces the dismiss-only stub).
 - [ ] 11.15 Both: craft: ring close, the fold, empty Today, the two-note sound.
 
-**Decisions for the owner (designer's default in bold)**
+**Decisions (the owner approved every default in bold on 3 December 2026)**
 1. Where Agents live in Settings: **a sixth tab, "Agents"**, or a section inside Privacy.
 2. Default permissions for a new agent: **Read and Add on; Change and Complete opt-in; Delete never offered.**
 3. A hosted connector for ChatGPT and claude.ai on the web: **not in Phase 11**; later, after hosted-service sign-off.
