@@ -148,6 +148,16 @@ struct ImportCounts: Equatable, Sendable {
     var completedSkipped = 0
 }
 
+/// One wording for the summary, the Import button, the progress line and the done line, so they always agree.
+enum ImportWording {
+    static func items(tasks: Int, subtasks: Int, capitalized: Bool = false) -> String {
+        func part(_ n: Int, _ one: String, _ many: String) -> String { "\(n) " + (capitalized ? (n == 1 ? one : many).capitalized : (n == 1 ? one : many)) }
+        if subtasks == 0 { return part(tasks, "task", "tasks") }
+        if tasks == 0 { return part(subtasks, "subtask", "subtasks") }
+        return part(tasks, "task", "tasks") + " and " + part(subtasks, "subtask", "subtasks")
+    }
+}
+
 struct ImportPreview: Equatable, Sendable {
     let source: ImportSource
     let counts: ImportCounts
@@ -161,7 +171,8 @@ struct ImportPreview: Equatable, Sendable {
     var taskTotal: Int { counts.tasks + counts.subtasks }
     var needsALook: Int { warnings.count }
     var canImport: Bool { taskTotal + counts.projects + counts.groupings + counts.sections + counts.labels > 0 }
-    var importTitle: String { "Import \(taskTotal) Task" + (taskTotal == 1 ? "" : "s") }
+    /// The button: counts what the summary calls tasks and names the subtasks that come with them.
+    var importTitle: String { "Import " + ImportWording.items(tasks: counts.tasks, subtasks: counts.subtasks, capitalized: true) }
     var alreadyImportedLine: String? { alreadyImported > 0 ? "\(alreadyImported) already imported" : nil }
 }
 

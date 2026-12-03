@@ -27,6 +27,7 @@ enum ImportChoice: String, CaseIterable, Identifiable {
 
 struct ImportReceipt: Equatable {
     var tasks: Int
+    var subtasks = 0
     var projects: Int
     var source: ImportSource
     var markedDone = 0
@@ -38,7 +39,7 @@ final class ImportModel {
         case idle, reading
         case problem(ImportProblem)
         case ready
-        case preparing(Int)
+        case preparing(String)
         case done(ImportReceipt)
     }
 
@@ -177,7 +178,7 @@ final class ImportModel {
 
     func runImport(store: Store, workspace: Workspace) {
         guard let plan, let preview, preview.canImport, let source = choice?.source else { return }
-        phase = .preparing(preview.taskTotal)
+        phase = .preparing(ImportWording.items(tasks: preview.counts.tasks, subtasks: preview.counts.subtasks))
         let existing = existing(store), account = store.userID, today = Dates.day(Date())
         let freshIDs = plan.removingImported(ImportWriter.alreadyImported(plan, existing: existing)).tasks.map(\.key.id)
         let markDone = markRemindersDone && source == .reminders
@@ -194,7 +195,7 @@ final class ImportModel {
                 self.phase = .problem(.unavailable(store.error ?? "The import couldn’t be saved. Nothing was added.")); return
             }
             self.undoEntry = store.undoStack.last?.id
-            var receipt = ImportReceipt(tasks: write.tasksAdded, projects: write.projectsAdded, source: source)
+            var receipt = ImportReceipt(tasks: write.tasksAdded, subtasks: write.subtasksAdded, projects: write.projectsAdded, source: source)
             if markDone, !freshIDs.isEmpty {
                 do { try await reader.markDone(ids: freshIDs); receipt.markedDone = freshIDs.count }
                 catch { self.message = "The tasks were imported, but the reminders couldn’t be marked done." }
@@ -457,7 +458,7 @@ struct ImportSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(DS.Palette.success).accessibilityHidden(true)
-                Text("Added \(receipt.tasks) task\(receipt.tasks == 1 ? "" : "s")" + (receipt.projects > 0 ? " and \(receipt.projects) project\(receipt.projects == 1 ? "" : "s")" : "") + " from \(receipt.source.title).")
+                Text("Added \(ImportWording.items(tasks: receipt.tasks, subtasks: receipt.subtasks))" + (receipt.projects > 0 ? " and \(receipt.projects) project\(receipt.projects == 1 ? "" : "s")" : "") + " from \(receipt.source.title).")
                     .font(.system(size: 15, weight: .semibold))
             }.accessibilityElement(children: .combine).accessibilityIdentifier("importDone")
             Text("It is one step: Undo, or ⌘Z in the task window, removes all of it. Importing the same \(receipt.source == .ticktick ? "file" : "list") again only adds what is new.").foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
@@ -475,7 +476,7 @@ struct ImportSheet: View {
             switch model.phase {
             case .preparing(let count):
                 ProgressView().controlSize(.small)
-                Text("Adding \(count) tasks…").foregroundStyle(DS.Palette.textSecondary).accessibilityIdentifier("importProgress")
+                Text("Adding \(count)…").foregroundStyle(DS.Palette.textSecondary).accessibilityIdentifier("importProgress")
                 Button("Cancel") { model.cancelPreparing() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("importCancelWork")
             case .done:
                 Button("Undo") { model.undo(store: store, workspace: workspace) }.accessibilityIdentifier("importUndo")
