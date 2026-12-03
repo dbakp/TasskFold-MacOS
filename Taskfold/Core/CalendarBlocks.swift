@@ -11,6 +11,8 @@ import Foundation
 ///   devices create the same block at once, each keeps the event created first (then the smallest identifier) and
 ///   deletes the rest, so they agree without coordinating. No device-local mapping decides which duplicate survives.
 /// - Event titles are task titles. Notes hold only the marker; task notes are never copied.
+/// - With `keepCompleted`, a completed task keeps its event and the title gains "✓ " (removed again on reopen).
+///   Moves made in the calendar are read back by `CalendarLink`, which is pure and sits beside this file.
 enum CalendarBlocks {
     static let calendarTitle = "Taskfold"
     static let markerPrefix = "taskfold://task/"
@@ -62,21 +64,28 @@ enum CalendarBlocks {
         var title: String
         var start: Date
         var end: Date
+        /// The task is done; `title` carries the "✓ " prefix.
+        var completed = false
     }
 
-    /// Open tasks with both a start time and a duration whose time block overlaps the window. One block per task id.
-    static func blocks(from tasks: [Record], window: DateInterval, calendar: Calendar = .current) -> [Block] {
+    static let donePrefix = "✓ "
+
+    /// Open tasks (and, with `includeCompleted`, completed ones) with both a start time and a duration whose time
+    /// block overlaps the window. One block per task id. A completed task's title is prefixed with "✓ ".
+    static func blocks(from tasks: [Record], window: DateInterval, includeCompleted: Bool = false, calendar: Calendar = .current) -> [Block] {
         var seen = Set<String>()
         var result: [Block] = []
         for task in tasks {
-            guard Planning.eligible(task), !seen.contains(task.id),
+            let done = includeCompleted && task.completed
+            let allowed = done ? (!task.id.isEmpty && TaskKind.mayComplete(task) && LegacySubtaskReference.path(task.id) == nil) : Planning.eligible(task)
+            guard allowed, !seen.contains(task.id),
                   let minutes = task.durationMinutes,
                   let start = TaskPlanning.start(task, calendar: calendar) else { continue }
             let end = start.addingTimeInterval(Double(minutes) * 60)
             guard start < window.end, end > window.start else { continue }
             seen.insert(task.id)
             let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            result.append(Block(taskID: task.id, title: title.isEmpty ? untitled : title, start: start, end: end))
+            result.append(Block(taskID: task.id, title: (done ? donePrefix : "") + (title.isEmpty ? untitled : title), start: start, end: end, completed: done))
         }
         return result.sorted { $0.start == $1.start ? $0.taskID < $1.taskID : $0.start < $1.start }
     }
@@ -109,6 +118,16 @@ enum CalendarBlocks {
         event.title == block.title && abs(event.start.timeIntervalSince(block.start)) < 1 && abs(event.end.timeIntervalSince(block.end)) < 1
     }
 
+    /// The event that stays when several carry one marker: created first, then the smallest identifier.
+    static func survivesFirst(_ a: Event, _ b: Event) -> Bool {
+        switch (a.created, b.created) {
+        case let (x?, y?) where x != y: return x < y
+        case (_?, nil): return true
+        case (nil, _?): return false
+        default: return a.identifier < b.identifier
+        }
+    }
+
     /// Create, update and delete so the marked events mirror `desired`.
     /// - Parameters:
     ///   - existing: marked events read from the chosen calendar over the window.
@@ -119,14 +138,7 @@ enum CalendarBlocks {
         let wanted = Dictionary(desired.map { ($0.taskID, $0) }, uniquingKeysWith: { first, _ in first })
         let grouped = Dictionary(grouping: existing, by: \.taskID)
         for taskID in grouped.keys.sorted() {
-            let events = grouped[taskID]!.sorted { a, b in
-                switch (a.created, b.created) {
-                case let (x?, y?) where x != y: return x < y
-                case (_?, nil): return true
-                case (nil, _?): return false
-                default: return a.identifier < b.identifier
-                }
-            }
+            let events = grouped[taskID]!.sorted(by: survivesFirst)
             guard let block = wanted[taskID] else { plan.deletes += events.map(\.identifier); continue }
             let keeper = events[0]
             plan.keep[taskID] = keeper.identifier
@@ -183,9 +195,9 @@ struct CalendarBlockOutcome: Equatable, Sendable {
 enum CalendarBlockSync {
     /// Read, diff, then apply. A second call with unchanged tasks finds an empty plan and writes nothing.
     static func run(tasks: [Record], store: any CalendarBlockStoring, calendarID: String, mapping: [String: String],
-                    now: Date = Date(), calendar: Calendar = .current) async throws -> CalendarBlockOutcome {
+                    keepCompleted: Bool = false, now: Date = Date(), calendar: Calendar = .current) async throws -> CalendarBlockOutcome {
         let window = CalendarBlocks.window(now: now, calendar: calendar)
-        let desired = CalendarBlocks.blocks(from: tasks, window: window, calendar: calendar)
+        let desired = CalendarBlocks.blocks(from: tasks, window: window, includeCompleted: keepCompleted, calendar: calendar)
         let existing = try await store.markedEvents(calendarID: calendarID, window: window)
         let plan = CalendarBlocks.plan(desired: desired, existing: existing, mapping: mapping)
         var kept = plan.keep
