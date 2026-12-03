@@ -310,7 +310,7 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
   - [x] The preview's summary and its Import button count tasks differently (11 vs 14). Fixed: the button reads "Import 11 Tasks and 3 Subtasks", from one Core wording helper (Mac #286).
 - [x] 11.10 iOS: import sheet with Reminders and TickTick; the Things card points to the Mac. (iOS #300: Settings ▸ Account ▸ Import…, Todoist inside the sheet, form sheet on iPad, 8 UI tests.)
   - [ ] Polish: on iPad the form sheet cuts the mapping table short and leaves empty space below it; let the sheet grow (fold into 11.15).
-- [ ] 11.11 Core (both): live capture (`LiveCapture.swift`): segment timing, cue words, proposals.
+- [x] 11.11 Core (both): live capture (`LiveCapture.swift`): segment timing, cue words, proposals. (Mac #288, iOS #302: splits on a 1.2 s pause or a cue word, reuses the Quick Add parser, 23 tests; "at nine" reads as 9:00, "next week" is not a cue.)
 - [ ] 11.12 Mac, then iOS: the live voice sheet (one PR each).
 - [ ] 11.13 Both: day at a glance (`Briefing.swift`) and the Today cards.
 - [ ] 11.14 iOS: Siri snippets and the focus-session Live Activity (replaces the dismiss-only stub).
