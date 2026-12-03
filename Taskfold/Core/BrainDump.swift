@@ -82,6 +82,8 @@ enum BrainDump {
         var warnings: [String]
         /// `this evening` or `someday`; the commit files the new task there, as Quick Add does.
         var planning: PlanningSlot?
+        /// The pieces of the line Quick Add recognised, with the exact text each came from (for underlining).
+        var tokens: [QuickEntry.Token] = []
         var isValid: Bool { !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
     struct Chip: Equatable, Identifiable {
@@ -107,7 +109,7 @@ enum BrainDump {
             if day.isEmpty { task["due_date"] = .string(today) }
             else if day > today { planning = nil; warnings.append("This Evening is for tasks due today or earlier, so this task keeps its date.") }
         }
-        return Parsed(task: task, chips: chips, warnings: warnings, planning: planning)
+        return Parsed(task: task, chips: chips, warnings: warnings, planning: planning, tokens: entry.tokens)
     }
 
     /// The This Evening / Someday list rows for the new tasks, built one after another so each sees the
