@@ -315,11 +315,11 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
   - [x] Mac (#290): the Quick Add microphone on an empty field opens the listening sheet; cards form live, tidy-up with Undo, Add as one undo; 7 UI tests from a scripted transcript. "Keep talking" after stop is cut (capture can't resume). The real microphone path compiles but is untested; check it by hand.
   - [x] Fix (#291): #290 regenerated the project with the stale generator, which dropped two files from the widgets and broke the Release build of main. Restored; agents now hand-patch the project file only.
   - [x] iOS: the same sheet as a large-detent sheet on iPhone and a form sheet on iPad; the microphone in Quick Add (empty title opens it, with text keeps dictation) and a hold on the iPhone "+" (about 0.65 s, without moving) open it (iOS #305). 9 UI tests from a scripted transcript. The real microphone path compiles but is untested; check it by hand on a device.
-- [ ] 11.13 Both: day at a glance (`Briefing.swift`) and the Today cards.
+- [x] 11.13 Both: day at a glance (`Briefing.swift`) and the Today cards.
   - [x] Core (Mac #294, iOS #307): `Briefing.swift`, the drop rule and "Not today", 37 tests. The morning card hides at 12:00 or the working-hours midpoint, whichever is later (spec rule kept over the 12:30 example).
   - [x] Mac (#295): morning and wrap-up cards under the Today ring, buttons reuse Schedule my day, Plan your day, Someday and Shutdown; 12 UI tests.
-  - [ ] Fix: with no calendar, the card's fit line uses working hours (8h) while the ring uses 4h 30m; both must show the same figure.
-  - [ ] iOS: the same cards on iPhone and iPad.
+  - [x] Fix (Mac #297, iOS #309): the card now takes its figures from the Today ring, with a test that both agree in every state.
+  - [x] iOS (#310): the same cards on iPhone and iPad, replacing the planning chip while shown; 12 UI tests on each device.
 - [ ] 11.14 iOS: Siri snippets and the focus-session Live Activity (replaces the dismiss-only stub).
 - [ ] 11.15 Both: craft: ring close, the fold, empty Today, the two-note sound.
 
