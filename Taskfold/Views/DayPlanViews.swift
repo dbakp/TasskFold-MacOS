@@ -331,12 +331,11 @@ struct DayPlanCapacityCard: View {
 
 // MARK: - Capacity ring
 
-/// The planner header's ring: planned time against free time, with "Fit my day" when the plan does not fit.
-/// The ring and its text are one VoiceOver element carrying the numbers; the action is its own 44pt target.
+/// The planner header's ring: planned time against free time, and the overrun line when the plan does not fit.
+/// The ring and its text are one VoiceOver element carrying the numbers. "Schedule my day" in the header is the one way to fit the day.
 struct CapacityRingView: View {
     let ring: CapacityRing
-    var fit: (() -> Void)? = nil
-    /// False in Calendar, whose header already draws the day ring: only the overrun line and Fit my day show.
+    /// False in Calendar, whose header already draws the day ring: only the overrun line shows.
     var showsRing = true
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .caption) private var diameter: CGFloat = 40
@@ -365,14 +364,6 @@ struct CapacityRingView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(ring.accessibilityLabel)
             .accessibilityIdentifier("capacityRing")
-            if ring.offersFit, let fit {
-                Button(action: fit) {
-                    Label("Fit my day", systemImage: "sparkles").font(.caption.weight(.semibold)).lineLimit(1).fixedSize().frame(minWidth: 44, minHeight: 24)
-                }
-                .buttonStyle(.bordered).controlSize(.small).fixedSize()
-                .accessibilityHint("Previews a schedule that fits your free time and asks before moving tasks")
-                .accessibilityIdentifier("capacityRingFit")
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -481,6 +472,8 @@ struct DayPlanEstimateStep: View {
 
 struct DayPlanTimeBlockStep: View {
     @Bindable var model: DayPlanModel
+    /// Closes the sheet and opens the Calendar Day view with a "Schedule my day" proposal: the one way to fit tasks into the day.
+    var scheduleMyDay: () -> Void = {}
     var body: some View {
         let tasks = model.tasks
         let preview = model.preview
@@ -504,13 +497,12 @@ struct DayPlanTimeBlockStep: View {
                         .accessibilityLabel(model.totals.capacityAccessibility)
                 }
             }
-            controls(preview: preview)
+            scheduleHandoff
             if let hint = model.historyHint {
                 Text(hint.text).font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true).accessibilityLabel(hint.spoken).accessibilityIdentifier("dayPlanTimeBlockHistoryHint")
             }
-            if let preview { previewBanner(preview) }
-            else if let message = model.feedback { feedbackBanner(message) }
+            if let message = model.feedback { feedbackBanner(message) }
             if !allDay.isEmpty {
                 HStack(spacing: DS.Space.s) {
                     ForEach(allDay) { event in
@@ -533,45 +525,22 @@ struct DayPlanTimeBlockStep: View {
         .animation(Motion.respecting(false, Motion.layout), value: preview)
     }
 
-    private func controls(preview: DayPlanFit?) -> some View {
-        let hasEvening = !model.eveningIDs.isEmpty && model.tasks.contains { model.eveningIDs.contains($0.id) }
-        return VStack(alignment: .leading, spacing: DS.Space.s) {
-            // Once a preview exists its banner is the one control for this action (round 3), so the pill hides.
-            if preview == nil {
-            HStack(spacing: DS.Space.s) {
-                Button { model.showFit() } label: {
-                    Label("Fit my day", systemImage: "sparkles").font(DS.Font.chip)
-                    #if os(macOS)
-                    Text("F").font(DS.Font.badge).opacity(0.6)
-                    #endif
-                }
-                .buttonStyle(.bordered).tint(Color.taskfold)
-                .disabled(model.unscheduled.isEmpty)
-                .accessibilityIdentifier("dayPlanFit")
-                .accessibilityHint("Places unscheduled, estimated tasks into your free time. Shows a preview first.")
-                Spacer(minLength: 0)
-            }
-            }
-            if hasEvening {
-                Toggle("Also place This Evening tasks after work", isOn: $model.includeEvening).font(DS.Font.taskMeta)
-                    .toggleStyle(.switch).controlSize(.small).accessibilityIdentifier("dayPlanEveningToggle")
-                    .onChange(of: model.includeEvening) { _, _ in if model.preview != nil { model.showFit() } }
-            }
-        }
-    }
-
-    private func previewBanner(_ fit: DayPlanFit) -> some View {
-        let skipped = fit.didntFit.filter { $0.reason != .noEstimate }.count
-        let title = fit.placements.isEmpty ? "Nothing fits right now" : "\(fit.placements.count) fit, \(DayPlan.duration(fit.placedMinutes))" + (skipped > 0 ? " · \(skipped) don't" : "")
-        return HStack(alignment: .top, spacing: DS.Space.s) {
-            VStack(alignment: .leading, spacing: DS.Space.xxs) {
-                Label(title, systemImage: "sparkles").font(DS.Font.sectionHeader).foregroundStyle(DS.Palette.accent).accessibilityIdentifier("dayPlanPreview")
-            }
+    /// Step 3 hands off to the Day view's "Schedule my day" proposal (blocks, ghosts, Apply and Discard, one undo group),
+    /// so there is one fitting UI. Placing a single task by hand stays below.
+    private var scheduleHandoff: some View {
+        let ready = model.tasks.contains { $0.durationMinutes != nil && !DayPlan.isTimed($0, calendar: model.calendar) }
+        return HStack(alignment: .center, spacing: DS.Space.m) {
+            Text(ready ? "Schedule my day proposes a time for every task you estimated, around your meetings. You review it before anything moves."
+                       : "Everything estimated already has a time. Place the rest by hand below.")
+                .font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("Cancel") { model.cancelFit() }.buttonStyle(.borderless).accessibilityIdentifier("dayPlanFitCancel")
+            Button { scheduleMyDay() } label: { Label("Schedule my day", systemImage: "sparkles").font(DS.Font.chip) }
+                .buttonStyle(.borderedProminent).tint(DS.Palette.accentFill).disabled(!ready)
+                .accessibilityHint("Closes this sheet and opens a proposal for today on the Day view")
+                .accessibilityIdentifier("dayPlanScheduleMyDay")
         }
         .padding(DS.Space.m).frame(maxWidth: .infinity, alignment: .leading)
-        .background(DS.Palette.accent.opacity(0.10), in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
+        .background(DS.Palette.surfaceSunken.opacity(0.5), in: .rect(cornerRadius: DS.Radius.m, style: .continuous))
     }
 
     private func feedbackBanner(_ message: String) -> some View {
@@ -639,7 +608,7 @@ struct DayPlanTimeBlockStep: View {
                 }
             }
             #if os(macOS)
-            if !open.isEmpty { Text("Drag onto the timeline, or press F").font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textTertiary) }
+            if !open.isEmpty { Text("Drag onto the timeline, or pick a time").font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textTertiary) }
             #endif
         }
     }

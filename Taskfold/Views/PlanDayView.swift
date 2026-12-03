@@ -11,7 +11,7 @@ enum PlanKind: String, Identifiable {
 /// T today, M tomorrow, D pick a date, Space complete, → skip.
 ///
 /// "Plan Your Day" continues past triage into Estimate, Time-block and Done (Views/DayPlanViews.swift). Keys:
-/// ⏎ next step, ⌘Z undo, 1–5 estimate chips, F Fit my day. The weekly review is triage only.
+/// ⏎ next step, ⌘Z undo, 1–5 estimate chips, The weekly review is triage only.
 struct PlanDayView: View {
     @Environment(Store.self) private var store
     @Environment(Workspace.self) private var workspace
@@ -83,7 +83,7 @@ struct PlanDayView: View {
         .focusEffectDisabled()
         .focused($sheetFocused)
         .background {
-            // ⌘Z inside the sheet undoes the last estimate, placement or Fit my day. The sheet has its own responder chain, so
+            // ⌘Z inside the sheet undoes the last estimate or placement. The sheet has its own responder chain, so
             // the main window's Undo item is not reachable from here.
             if guided && step != .triage {
                 Button("Undo") { plan.undo() }.keyboardShortcut("z", modifiers: .command).opacity(0).frame(width: 0, height: 0)
@@ -99,9 +99,8 @@ struct PlanDayView: View {
                 return store.undo(request)
             })
             #if DEBUG
-            // Screenshot fixtures: the time-block step shows the Fit preview, the done step has it applied.
+            // Screenshot fixtures: the done step has the day fitted and applied.
             if DayPlanFixture.enabled, let name = DayPlanFixture.step {
-                if name == "timeblock" { plan.showFit() }
                 if name == "done" { plan.showFit(); plan.applyFit(); plan.markPlanned() }
             }
             #endif
@@ -136,27 +135,33 @@ struct PlanDayView: View {
     @ViewBuilder private var stepContent: some View {
         switch step {
         case .estimate: DayPlanEstimateStep(model: plan)
-        case .timeBlock: DayPlanTimeBlockStep(model: plan)
+        case .timeBlock: DayPlanTimeBlockStep(model: plan, scheduleMyDay: openScheduleMyDay)
         case .done: DayPlanDoneStep(model: plan, startFocus: startFocus, close: { dismiss() })
         case .triage: EmptyView()
         }
     }
     private var stepFooter: some View {
         HStack(spacing: 10) {
-            if step != .done, plan.preview == nil, DayPlan.previous(before: step, eligible: eligible) != nil {
+            if step != .done, DayPlan.previous(before: step, eligible: eligible) != nil {
                 Button("Back") { goBack() }.accessibilityIdentifier("dayPlanBack")
             }
             Spacer()
             if step != .done {
-                Button(plan.preview != nil ? "Apply" : (DayPlan.next(after: step, eligible: eligible) == .done ? "Finish" : "Next")) { goNext() }
+                Button(DayPlan.next(after: step, eligible: eligible) == .done ? "Finish" : "Next") { goNext() }
                     .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(DS.Palette.accentFill).controlSize(.large)
-                    .accessibilityIdentifier(plan.preview != nil ? "dayPlanApply" : "dayPlanNext")
-                    .accessibilityHint(plan.preview != nil ? "Places the proposed tasks on your day. You can undo it." : "Shortcut Return")
+                    .accessibilityIdentifier("dayPlanNext")
+                    .accessibilityHint("Shortcut Return")
             }
         }
     }
+    /// Step 3 → the Day view's "Schedule my day" proposal for today (the same entry as Plan ▸ Schedule My Day, ⌥⌘S).
+    /// The proposal applies as one undo group there.
+    private func openScheduleMyDay() {
+        dismiss()
+        workspace.section = .calendar; workspace.calendarMode = .day
+        workspace.calendarDay = Calendar.current.startOfDay(for: Date()); workspace.scheduleMyDayPending = true
+    }
     private func goNext() {
-        if step == .timeBlock, plan.preview != nil { plan.applyFit(); return }
         go(DayPlan.next(after: step, eligible: eligible))
     }
     private func goBack() { if let previous = DayPlan.previous(before: step, eligible: eligible) { go(previous) } }
@@ -312,9 +317,6 @@ struct PlanDayView: View {
             case .estimate:
                 guard let digit = press.characters.first.flatMap({ Int(String($0)) }), (1...5).contains(digit) else { return .ignored }
                 plan.applyChip(digit - 1); return .handled
-            case .timeBlock:
-                guard press.key == KeyEquivalent("f"), plan.preview == nil, !plan.unscheduled.isEmpty else { return .ignored }
-                plan.showFit(); return .handled
             default: return .ignored
             }
         }

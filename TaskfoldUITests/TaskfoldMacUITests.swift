@@ -863,6 +863,25 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch.exists)
     }
 
+    // Plan Your Day step 3 hands off to Schedule my day: no Fit my day button anywhere, and the hand-off opens the proposal on the Day view.
+    @MainActor func testPlanYourDayStepThreeHandsOffToScheduleMyDay() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture", "--schedule-closed"]; app.launch(); defer { app.terminate() }
+        XCTAssertTrue(app.descendants(matching: .any)["scheduleMyDay"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.descendants(matching: .any)["capacityRingFit"].firstMatch.exists, "The Day view has no separate Fit my day")
+        app.typeKey("p", modifierFlags: [.command, .option])
+        XCTAssertTrue(app.buttons["closePlan"].waitForExistence(timeout: 5), "The Plan Your Day sheet opens")
+        let handoff = app.descendants(matching: .any)["dayPlanScheduleMyDay"].firstMatch
+        for _ in 0..<14 where !handoff.exists {  // skip triage cards with →, Estimate your day, then Next
+            let next = app.buttons["dayPlanNext"], estimate = app.buttons["planContinue"]
+            if estimate.waitForExistence(timeout: 1) { estimate.click() } else if next.waitForExistence(timeout: 1) { next.click() } else { app.typeKey(.rightArrow, modifierFlags: []) }
+        }
+        XCTAssertTrue(handoff.waitForExistence(timeout: 5), "Step 3 shows Schedule my day")
+        XCTAssertFalse(app.descendants(matching: .any)["dayPlanFit"].firstMatch.exists, "Step 3 has no Fit my day button of its own")
+        handoff.click()
+        XCTAssertTrue(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch.waitForExistence(timeout: 10), "The hand-off opens the proposal")
+        XCTAssertFalse(app.buttons["closePlan"].exists, "The sheet closed")
+    }
+
     @MainActor func testSavedFilterBoardLastCardCompletionAndRelaunch() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--parity-fixture"]; app.launch()
         XCTAssertTrue(app.menuBars.menuBarItems["File"].waitForExistence(timeout: 10)); app.menuCommand("File", "New Filter…")
