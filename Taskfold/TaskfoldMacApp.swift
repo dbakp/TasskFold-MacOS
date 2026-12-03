@@ -247,14 +247,18 @@ struct TaskfoldCommands: Commands {
     var body: some Commands {
         let _ = historyUpdates.revision
         CommandGroup(replacing: .undoRedo) {
-            Button(NSApp.keyWindow?.firstResponder?.undoManager?.undoMenuItemTitle ?? "Undo") {
-                NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+            // After a click on a plain control (Apply, a toolbar button) the first responder is SwiftUI's key-view proxy, which has no
+            // undo manager, so fall back to the window's own: that is the one `Workspace.run` registers on.
+            let responderManager = NSApp.keyWindow?.firstResponder?.undoManager
+            let manager = responderManager ?? NSApp.keyWindow?.undoManager
+            Button(manager?.undoMenuItemTitle ?? "Undo") {
+                if responderManager != nil { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } else { manager?.undo() }
             }.keyboardShortcut("z", modifiers: .command)
-                .disabled(NSApp.keyWindow?.firstResponder?.undoManager?.canUndo != true)
-            Button(NSApp.keyWindow?.firstResponder?.undoManager?.redoMenuItemTitle ?? "Redo") {
-                NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+                .disabled(manager?.canUndo != true)
+            Button(manager?.redoMenuItemTitle ?? "Redo") {
+                if responderManager != nil { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) } else { manager?.redo() }
             }.keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(NSApp.keyWindow?.firstResponder?.undoManager?.canRedo != true)
+                .disabled(manager?.canRedo != true)
         }
         CommandGroup(replacing: .printItem) {
             // On Today, ⌘P is Plan (day-ring design); Print or Export stays in this menu and keeps ⌘P everywhere else.

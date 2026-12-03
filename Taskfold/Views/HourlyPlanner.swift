@@ -288,7 +288,7 @@ struct HourlyPlannerView: View {
         if let first = plan.blocks.first { timelineRequest = max(0, Int(first.start.timeIntervalSince(bounds.start) / 3600) - 1) }
     }
     /// The hatched ghosts. A drag snaps to 5 minutes (`SchedulePlan.moving`), overlap only turns the edge amber.
-    private func ghostLayer(_ proposal: ScheduleProposal, plan: SchedulePlan, viewport: CGFloat) -> some View {
+    private func ghostLayer(_ proposal: ScheduleProposal, plan: SchedulePlan, viewport: CGFloat, lanes: [String: ScheduleLaneLayout.Slot]) -> some View {
         ForEach(plan.blocks) { block in
             let record = store.record("tasks", id: block.taskID)
             let project = record.flatMap { store.record("projects", id: $0.string("project_id")) }
@@ -296,10 +296,12 @@ struct HourlyPlannerView: View {
             let lifted = proposal.dragging == block.id
             let title = record?.title ?? "Task"
             let times = clock(block.start) + " to " + clock(block.end)
+            let slot = lanes[block.id] ?? .init(lane: 0, count: 1)
+            let columnWidth = max(max(1, viewport) / CGFloat(slot.count), 140) - 4
             ScheduleGhostBlock(title: title, meta: DayPlan.duration(block.minutes) + " · " + projectName, hue: scheduleHue(block.taskID),
                                height: CGFloat(block.minutes) * scale, flagged: plan.isFlagged(block.id), selected: proposal.selected == block.id, lifted: lifted)
-                .frame(width: max(0, viewport - 8))
-                .offset(x: 2, y: CGFloat(block.start.timeIntervalSince(bounds.start) / 60) * scale)
+                .frame(width: max(0, columnWidth - 4))
+                .offset(x: CGFloat(slot.lane) * (columnWidth + 4) + 2, y: CGFloat(block.start.timeIntervalSince(bounds.start) / 60) * scale)
                 .zIndex(lifted ? 2 : (proposal.selected == block.id ? 1 : 0))
                 .onTapGesture { proposal.select(block.id) }
                 .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("planner-timeline"))
@@ -470,8 +472,10 @@ struct HourlyPlannerView: View {
     }
     private func timeline(_ reading: PlannerDayReading) -> some View {
         let ticks=reading.ticks,minutes=bounds.duration/60
-        let items=reading.timeline
-        let lanes=reading.laneCount,height=CGFloat(minutes)*scale+44
+        // While a proposal is open, ghosts, applied blocks and meetings share one column layout (ScheduleLaneLayout).
+        let shared = proposal?.plan.map { ScheduleLaneLayout.merge(reading.timeline, ghosts: $0.blocks, bounds: bounds) }
+        let items=shared?.items ?? reading.timeline
+        let lanes=shared?.laneCount ?? reading.laneCount,height=CGFloat(minutes)*scale+44
         return GeometryReader { geometry in
             let viewport=max(1,geometry.size.width-gutter),contentWidth=max(viewport,CGFloat(lanes)*140)
             VStack(alignment:.leading,spacing:0) {
@@ -502,7 +506,7 @@ struct HourlyPlannerView: View {
                                 timelineCard(item,viewport:viewport,minutes:minutes)
                                     .offset(x:CGFloat(item.lane)*(CGFloat(item.width(in:Double(viewport)))+4),y:CGFloat(item.minute)*scale)
                             }
-                            if let proposal, let plan = proposal.plan { ghostLayer(proposal, plan: plan, viewport: viewport) }
+                            if let proposal, let plan = proposal.plan { ghostLayer(proposal, plan: plan, viewport: viewport, lanes: shared?.ghosts ?? [:]) }
                         }.frame(width:contentWidth,height:height).coordinateSpace(name:"planner-timeline")
                     }.frame(width:viewport,height:height).scrollDisabled(contentWidth<=viewport+1)
                         .accessibilityIdentifier("plannerTimelinePlans")

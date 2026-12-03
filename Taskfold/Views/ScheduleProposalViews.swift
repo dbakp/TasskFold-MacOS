@@ -52,6 +52,46 @@ extension Color {
     static var scheduleAmber: Color { Color(brand: BrandPair(0xB25E00, 0xF2A33A)) }
 }
 
+// MARK: Overlap columns
+
+/// One column layout for everything on the Day grid while a proposal is open: ghosts, applied blocks and meetings.
+/// Overlapping items split the width into columns like Apple Calendar; an item that was already there keeps the lower
+/// column, so a meeting stays put and a ghost moves beside it. Same rule as `PlannerTimelineItem.layout`.
+enum ScheduleLaneLayout {
+    struct Slot: Equatable { var lane: Int; var count: Int }
+    struct Merged { var items: [PlannerTimelineItem]; var ghosts: [String: Slot]; var laneCount: Int }
+
+    static func merge(_ existing: [PlannerTimelineItem], ghosts: [SchedulePlan.Block], bounds: DateInterval) -> Merged {
+        // (key, start minute, drawn end minute, existing first)
+        var rows: [(key: String, start: Double, end: Double, rank: Int)] = existing.map { ("e:" + $0.id, $0.minute, $0.renderEnd, 0) }
+        rows += ghosts.map { block in
+            let start = block.start.timeIntervalSince(bounds.start) / 60
+            return ("g:" + block.id, start, start + Double(max(1, block.minutes)), 1)
+        }
+        rows.sort { a, b in
+            if a.start != b.start { return a.start < b.start }
+            if a.rank != b.rank { return a.rank < b.rank }
+            if a.end != b.end { return a.end > b.end }
+            return a.key < b.key
+        }
+        var slots: [String: Slot] = [:]
+        var cluster: [String] = [], laneEnds: [Double] = [], clusterEnd = -Double.infinity
+        func finish() { for key in cluster { slots[key]?.count = laneEnds.count }; cluster = []; laneEnds = []; clusterEnd = -Double.infinity }
+        for row in rows {
+            if row.start >= clusterEnd { finish() }
+            let lane = laneEnds.firstIndex { $0 <= row.start } ?? laneEnds.count
+            if lane == laneEnds.count { laneEnds.append(row.end) } else { laneEnds[lane] = row.end }
+            slots[row.key] = Slot(lane: lane, count: 1); cluster.append(row.key); clusterEnd = max(clusterEnd, row.end)
+        }
+        finish()
+        var items = existing
+        for index in items.indices { if let slot = slots["e:" + items[index].id] { items[index].lane = slot.lane; items[index].laneCount = slot.count } }
+        var ghostSlots: [String: Slot] = [:]
+        for block in ghosts { if let slot = slots["g:" + block.id] { ghostSlots[block.id] = slot } }
+        return Merged(items: items, ghosts: ghostSlots, laneCount: slots.values.map(\.count).max() ?? 1)
+    }
+}
+
 // MARK: Ghost block
 
 /// A proposed block. A 45° hatch of 6 pt stripes (10% and 4% of the project colour), a 1 pt inner border and a 3 pt leading
