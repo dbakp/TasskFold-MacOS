@@ -382,7 +382,7 @@ enum DayRingFixture {
     }
     #endif
     /// Captures run at any hour, so the fixture never swaps Plan for Shut down.
-    static var holdsPlan: Bool { frame != nil }
+    static var holdsPlan: Bool { frame != nil || BriefingFixture.enabled }
 
     #if DEBUG
     @MainActor static func apply(store: Store, workspace: Workspace) {

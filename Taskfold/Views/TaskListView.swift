@@ -567,11 +567,16 @@ struct TaskListView: View {
         case .today:
             if workspace.search.isEmpty {
                 // The day ring leads the title line (day-ring frame A); Plan opens the tray beside the list (frame C).
-                TodayHero(title: contentTitle, subtitle: contentSubtitle,
-                          ring: TodayRingMemo.ring(store: store, events: ringBusy.events, on: Date()), hue: hue,
-                          // Segments wait for their folding row to land (round 3); with Reduce Motion they fill at once.
-                          pending: reduceMotion ? [] : Set(workspace.lingering.keys).subtracting(flight.landed), flight: flight,
-                          shutdown: { workspace.shuttingDown = true }, setHours: { hoursSettings = true })
+                VStack(alignment: .leading, spacing: DS.Space.l) {
+                    TodayHero(title: contentTitle, subtitle: contentSubtitle,
+                              ring: TodayRingMemo.ring(store: store, events: BriefingFixture.events ?? ringBusy.events, on: Date()), hue: hue,
+                              // Segments wait for their folding row to land (round 3); with Reduce Motion they fill at once.
+                              pending: reduceMotion ? [] : Set(workspace.lingering.keys).subtracting(flight.landed), flight: flight,
+                              shutdown: { workspace.shuttingDown = true }, setHours: { hoursSettings = true })
+                    // Your day at a glance (Phase 11.13): the morning card before noon, the wrap-up card after working hours.
+                    BriefingCards(events: ringBusy.events, calendarConnected: ringBusy.anyConnected)
+                        .padding(.bottom, DS.Space.s)
+                }
             } else {
                 ListTitleHeader(title: contentTitle, subtitle: contentSubtitle)
             }
