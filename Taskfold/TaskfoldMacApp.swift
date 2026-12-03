@@ -384,6 +384,10 @@ struct TaskfoldCommands: Commands {
                 .keyboardShortcut(workspace.section == .today ? KeyboardShortcut("p", modifiers: .command) : nil)
                 .disabled(!store.signedIn || workspace.section != .today)
             Button("Plan Your Day…") { workspace.planning = .day }.keyboardShortcut("p", modifiers: [.command, .option]).disabled(!store.signedIn)
+            Button("Schedule My Day") {
+                workspace.section = .calendar; workspace.calendarMode = .day
+                workspace.calendarDay = Calendar.current.startOfDay(for: Date()); workspace.scheduleMyDayPending = true
+            }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(!(store.signedIn || store.localMode))
             Button("Review This Week…") { workspace.planning = .week }.keyboardShortcut("w", modifiers: [.command, .option]).disabled(!store.signedIn)
             Button("Reschedule Overdue Smartly…") { workspace.openSmartReschedule() }.disabled(!store.signedIn)
             Button("Shut Down Day…") { workspace.shuttingDown = true }.keyboardShortcut("e", modifiers: [.command, .option]).disabled(!store.signedIn)

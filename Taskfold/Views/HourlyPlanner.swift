@@ -35,6 +35,10 @@ struct HourlyPlannerView: View {
     let undo: (EditHistoryRequest) -> Bool
     /// Applies a "Fit my day" proposal as one undoable change; each app routes it through its own undo wiring.
     var fitDay: ((DayPlanFit, [Record]) -> Bool)? = nil
+    /// "Schedule my day" (Phase 11.2): the open proposal, Apply as one undoable change, and the Estimate step for a day with no estimates.
+    var proposal: ScheduleProposal? = nil
+    var scheduleDay: ((SchedulePlan) -> Bool)? = nil
+    var addEstimates: (() -> Void)? = nil
     @State private var fitProposal: DayPlanFit?
     @State private var request: PlannerScheduleRequest?
     @State private var feedback: String?
@@ -61,14 +65,14 @@ struct HourlyPlannerView: View {
         VStack(spacing: 0) {
             if !summaryScrolls {
                 if let calendarHeader { calendarHeader }
-                summary(reading)
+                topBar(reading)
             }
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if summaryScrolls {
                             if let calendarHeader { calendarHeader }
-                            summary(reading).id("summary")
+                            topBar(reading).id("summary")
                         }
                         allDayLane(reading).id("all-day")
                         if usesAgenda { readableAgenda(reading) } else { timeline(reading) }
@@ -108,6 +112,15 @@ struct HourlyPlannerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: DispatchQueue.main)) { _ in Task { await busy.refresh(on: day) } }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange).receive(on: DispatchQueue.main)) { _ in Task { await busy.refresh(on: day) } }
         .onChange(of: phase) { _, value in if value == .active { Task { await busy.refresh(on: day) } } }
+        .onChange(of: proposal?.startRequest ?? 0, initial: true) { _, _ in
+            guard let proposal, proposal.startHandled != proposal.startRequest else { return }
+            proposal.startHandled = proposal.startRequest
+            startProposal()
+        }
+        .onChange(of: busy.revision) { _, _ in
+            // A meeting that appeared or moved: the blocks stay, and the strip offers Re-fit.
+            if let proposal, let plan = proposal.plan, plan.context.events != events { proposal.plan = plan.withEvents(events) }
+        }
         .sheet(isPresented: $settings) { PlannerSettingsView(busy: busy) }
         .sheet(item:$selectedEvent) {request in PlannerCalendarDetails(request:request,busy:busy)}
         .sheet(item: $request) { request in
@@ -187,17 +200,26 @@ struct HourlyPlannerView: View {
             }
             .accessibilityElement(children: .ignore).accessibilityLabel(ring.accessibilityLabel).accessibilityIdentifier("capacityRing")
             Spacer(minLength: 8)
-            Menu {
-                Button("Schedule a task…", systemImage: "clock.badge.plus") { choose(nil) }.accessibilityIdentifier("plannerSchedule")
-                if ring.offersFit, fitDay != nil { Button("Fit my day", systemImage: "sparkles") { proposeFit() }.accessibilityIdentifier("capacityRingFit") }
-                Button("Show all-day (\(allDay))") { allDayRequest += 1 }.accessibilityIdentifier("plannerShowAllDay")
-                Button(usesAgenda ? "Show timeline" : "Show readable list") { changeLayout() }.accessibilityIdentifier("plannerLayoutToggle")
-                Divider()
-                Button("Planner settings…", systemImage: "slider.horizontal.3") { settings = true }.accessibilityIdentifier("plannerSettings")
-                if reading.capacity.unknownTasks > 0 { Text(reading.capacity.unknownTasks == 1 ? "1 task has no estimate" : "\(reading.capacity.unknownTasks) tasks have no estimate") }
-            } label: { Text("Schedule") }
-            .menuStyle(.button).controlSize(.regular).fixedSize()
-            .accessibilityLabel("Schedule").accessibilityIdentifier("plannerScheduleMenu")
+            HStack(spacing: 4) {
+                if proposal != nil {
+                    Button { startProposal() } label: { Text("Schedule my day") }
+                        .buttonStyle(.bordered).controlSize(.regular).fixedSize()
+                        .disabled(!calendar.isDateInToday(day))
+                        .help(calendar.isDateInToday(day) ? "Propose a time for each task you estimated today (⌥⌘S)" : "Schedule my day plans today. Go to today first.")
+                        .accessibilityIdentifier("scheduleMyDay")
+                }
+                Menu {
+                    Button("Schedule a task…", systemImage: "clock.badge.plus") { choose(nil) }.accessibilityIdentifier("plannerSchedule")
+                    if ring.offersFit, fitDay != nil { Button("Fit my day", systemImage: "sparkles") { proposeFit() }.accessibilityIdentifier("capacityRingFit") }
+                    Button("Show all-day (\(allDay))") { allDayRequest += 1 }.accessibilityIdentifier("plannerShowAllDay")
+                    Button(usesAgenda ? "Show timeline" : "Show readable list") { changeLayout() }.accessibilityIdentifier("plannerLayoutToggle")
+                    Divider()
+                    Button("Planner settings…", systemImage: "slider.horizontal.3") { settings = true }.accessibilityIdentifier("plannerSettings")
+                    if reading.capacity.unknownTasks > 0 { Text(reading.capacity.unknownTasks == 1 ? "1 task has no estimate" : "\(reading.capacity.unknownTasks) tasks have no estimate") }
+                } label: { proposal == nil ? AnyView(Text("Schedule")) : AnyView(Label("More scheduling actions", systemImage: "chevron.down").labelStyle(.iconOnly)) }
+                .menuStyle(.button).menuIndicator(proposal == nil ? .visible : .hidden).controlSize(.regular).fixedSize()
+                .accessibilityLabel(proposal == nil ? "Schedule" : "More scheduling actions").accessibilityIdentifier("plannerScheduleMenu")
+            }
         }
         .frame(height: 36)
     }
@@ -213,6 +235,90 @@ struct HourlyPlannerView: View {
     @ViewBuilder private var capacityRing: some View {
         let ring = DayPlan.capacityRing(dayTasks, events: events, on: day, hours: hours, calendar: calendar)
         CapacityRingView(ring: ring, fit: fitDay == nil ? nil : { proposeFit() })
+    }
+    // MARK: Schedule my day
+
+    /// The planner's top row: the usual summary, or the 52 pt proposal strip while a proposal is open.
+    @ViewBuilder private func topBar(_ reading: PlannerDayReading) -> some View {
+        if let proposal, let plan = proposal.plan {
+            ScheduleProposalHeader(plan: plan, hue: { scheduleHue($0) }, calendarDenied: calendarDenied,
+                                   apply: { applyProposal() }, discard: { proposal.discard() }, refit: { refitProposal() },
+                                   allowCalendar: { settings = true }, addEstimates: nil)
+        } else { summary(reading) }
+    }
+    private var calendarDenied: Bool {
+        #if DEBUG
+        if ScheduleFixture.enabled { return ScheduleFixture.calendarDenied }
+        #endif
+        return !busy.anyConnected
+    }
+    private func scheduleHue(_ taskID: String) -> ProjectHue {
+        let task = store.record("tasks", id: taskID)
+        return DS.Palette.project(task.flatMap { store.record("projects", id: $0.string("project_id")) })
+    }
+    /// A proposal for today, built from `SchedulePlan`. Tasks without estimates send the person to the Estimate step instead.
+    private func startProposal() {
+        guard let proposal, calendar.isDateInToday(day) else { return }
+        var notBefore: Date? = Date()
+        #if DEBUG
+        if ScheduleFixture.enabled { notBefore = nil }  // fixtures are captured at any hour
+        #endif
+        let plan = SchedulePlan.make(tasks: tasks, events: events, on: day, hours: hours, eveningIDs: Set(store.planningState.evening), notBefore: notBefore, calendar: calendar)
+        if case .needsEstimates = plan.state, let addEstimates { proposal.discard(); addEstimates(); return }
+        proposal.begin(plan)
+        feedback = nil; feedbackRequest = nil
+        // Bring the first ghost into view, an hour above it.
+        if let first = plan.blocks.first { timelineRequest = max(0, Int(first.start.timeIntervalSince(bounds.start) / 3600) - 1) }
+    }
+    /// Re-run the proposal for the rest of the day, around the meetings as they are now. Nothing moves until Apply.
+    private func refitProposal() {
+        guard let proposal, let plan = proposal.plan else { return }
+        let from = plan.context.earliest ?? bounds.start
+        proposal.plan = plan.refitted(from: from, tasks: tasks, events: events, eveningIDs: Set(store.planningState.evening))
+        if proposal.selected == nil || proposal.plan?.blocks.contains(where: { $0.id == proposal.selected }) != true { proposal.selected = proposal.plan?.blocks.first?.id }
+    }
+    private func applyProposal() {
+        guard let proposal, let plan = proposal.plan, !plan.blocks.isEmpty, let scheduleDay else { return }
+        let previousHistory = store.undoStack.last?.id
+        guard scheduleDay(plan) else { error = store.error ?? "Could not schedule your day."; store.error = nil; return }
+        proposal.discard()
+        UserDefaults.standard.set(true, forKey: "mac.scheduleCalendarOfferSeen")
+        feedback = plan.blocks.count == 1 ? "Scheduled 1 task" : "Scheduled \(plan.blocks.count) tasks"
+        feedbackRequest = store.undoStack.last?.id != previousHistory ? store.captureHistoryRequest() : nil
+        if let first = plan.blocks.first { timelineRequest = max(0, Int(first.start.timeIntervalSince(bounds.start) / 3600) - 1) }
+    }
+    /// The hatched ghosts. A drag snaps to 5 minutes (`SchedulePlan.moving`), overlap only turns the edge amber.
+    private func ghostLayer(_ proposal: ScheduleProposal, plan: SchedulePlan, viewport: CGFloat) -> some View {
+        ForEach(plan.blocks) { block in
+            let record = store.record("tasks", id: block.taskID)
+            let project = record.flatMap { store.record("projects", id: $0.string("project_id")) }
+            let projectName = project?.name ?? "Inbox"
+            let lifted = proposal.dragging == block.id
+            let title = record?.title ?? "Task"
+            let times = clock(block.start) + " to " + clock(block.end)
+            ScheduleGhostBlock(title: title, meta: DayPlan.duration(block.minutes) + " · " + projectName, hue: scheduleHue(block.taskID),
+                               height: CGFloat(block.minutes) * scale, flagged: plan.isFlagged(block.id), selected: proposal.selected == block.id, lifted: lifted)
+                .frame(width: max(0, viewport - 8))
+                .offset(x: 2, y: CGFloat(block.start.timeIntervalSince(bounds.start) / 60) * scale)
+                .zIndex(lifted ? 2 : (proposal.selected == block.id ? 1 : 0))
+                .onTapGesture { proposal.select(block.id) }
+                .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("planner-timeline"))
+                    .onChanged { value in
+                        if proposal.dragging != block.id { proposal.dragging = block.id; proposal.dragOrigin = block.start; proposal.select(block.id) }
+                        if let origin = proposal.dragOrigin { proposal.move(block.id, to: origin.addingTimeInterval(Double(value.translation.height / scale) * 60)) }
+                    }
+                    .onEnded { _ in proposal.dragging = nil; proposal.dragOrigin = nil })
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Proposed, \(title), \(times), \(projectName)")
+                .accessibilityAddTraits(proposal.selected == block.id ? [.isButton, .isSelected] : .isButton)
+                .accessibilityHint("Arrow keys move it 15 minutes. Delete removes it from the proposal.")
+                .accessibilityAdjustableAction { direction in
+                    proposal.selected = block.id
+                    proposal.nudge(direction == .increment ? 15 : -15)
+                }
+                .accessibilityAction(named: "Remove from proposal") { proposal.remove(block.id) }
+                .accessibilityIdentifier("scheduleGhost-" + block.id)
+        }
     }
     private func proposeFit() {
         let isToday = calendar.isDateInToday(day)
@@ -396,6 +502,7 @@ struct HourlyPlannerView: View {
                                 timelineCard(item,viewport:viewport,minutes:minutes)
                                     .offset(x:CGFloat(item.lane)*(CGFloat(item.width(in:Double(viewport)))+4),y:CGFloat(item.minute)*scale)
                             }
+                            if let proposal, let plan = proposal.plan { ghostLayer(proposal, plan: plan, viewport: viewport) }
                         }.frame(width:contentWidth,height:height).coordinateSpace(name:"planner-timeline")
                     }.frame(width:viewport,height:height).scrollDisabled(contentWidth<=viewport+1)
                         .accessibilityIdentifier("plannerTimelinePlans")
@@ -893,12 +1000,14 @@ private struct PlannerSummarySurface: ViewModifier {
 enum PlannerFixtureSource {
     @MainActor static func events(on day: Date, live: [PlannerEvent]) -> [PlannerEvent] {
         #if DEBUG
+        if ScheduleFixture.enabled { return ScheduleFixture.events(on: day) }
         if DayPlanFixture.enabled { return DayPlanFixture.events(on: day) + DayPlanFixture.allDayEvents(on: day) }
         #endif
         return live
     }
     @MainActor static func hours(live: WorkingHours?) -> WorkingHours? {
         #if DEBUG
+        if ScheduleFixture.enabled { return ScheduleFixture.hours }
         if DayPlanFixture.enabled { return DayPlanFixture.hours }
         #endif
         return live

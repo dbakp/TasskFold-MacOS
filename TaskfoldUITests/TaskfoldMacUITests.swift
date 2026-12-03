@@ -637,6 +637,104 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: 5)); report.click(); XCTAssertEqual(estimate.value as? String, "25"); app.buttons["Cancel"].click()
     }
 
+    // MARK: Schedule my day (Phase 11.2). `--schedule-fixture` seeds three meetings, working hours of 9:00 to 17:30 and six estimated tasks.
+
+    private func scheduleGhost(_ app: XCUIApplication, _ index: Int) -> XCUIElement { app.descendants(matching: .any)["scheduleGhost-schedule-\(index)"].firstMatch }
+    private func scheduleHeadline(_ app: XCUIApplication) -> String { (app.descendants(matching: .any)["scheduleHeadline"].firstMatch.value as? String) ?? app.descendants(matching: .any)["scheduleHeadline"].firstMatch.label }
+
+    /// Acceptance 1 and 6: the proposal shows hatched ghosts (VoiceOver names them), none on a meeting, and "Didn't fit" lists the sixth task.
+    @MainActor func testScheduleMyDayShowsProposalAroundMeetings() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture"]; app.launch(); defer { app.terminate() }
+        XCTAssertTrue(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch.waitForExistence(timeout: 15), "The fixture opens in proposal state")
+        XCTAssertTrue(app.descendants(matching: .any)["scheduleApply"].firstMatch.exists); XCTAssertTrue(app.descendants(matching: .any)["scheduleDiscard"].firstMatch.exists)
+        XCTAssertTrue(scheduleHeadline(app).hasPrefix("Proposed: 5 blocks"), "Headline was \(scheduleHeadline(app))")
+        var ghosts: [XCUIElement] = []
+        for index in 0..<5 {
+            let ghost = scheduleGhost(app, index); XCTAssertTrue(ghost.waitForExistence(timeout: 5), "Ghost \(index)"); ghosts.append(ghost)
+            XCTAssertTrue(ghost.label.hasPrefix("Proposed, "), ghost.label)
+            XCTAssertTrue(ghost.label.contains(" to "), "VoiceOver reads start and end: \(ghost.label)")
+        }
+        XCTAssertTrue(ghosts[0].label.contains("Review the Q4 numbers") && ghosts[0].label.hasSuffix(", Work"), ghosts[0].label)
+        XCTAssertFalse(scheduleGhost(app, 5).exists, "The 4 hour task cannot fit and stays out of the proposal")
+        XCTAssertTrue(app.staticTexts["Didn't fit · 1"].waitForExistence(timeout: 5))
+        for meeting in ["sx-sync", "sx-lunch", "sx-oneonone"] {
+            let event = app.descendants(matching: .any)["plannerCalendar-" + meeting].firstMatch
+            XCTAssertTrue(event.waitForExistence(timeout: 5), meeting)
+            for ghost in ghosts { XCTAssertFalse(ghost.frame.insetBy(dx: 0, dy: -4).intersects(event.frame), "\(ghost.label) is within 5 minutes of \(meeting)") }
+        }
+        // Nothing has been written yet.
+        XCTAssertFalse(app.descendants(matching: .any)["plannerBlock-schedule-0"].firstMatch.exists)
+    }
+
+    /// Acceptance 2: ↓ moves the selected ghost 15 minutes; Apply writes the times as one change and ⌘Z puts every task back.
+    @MainActor func testScheduleMyDayApplyThenUndoRestores() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture"]; app.launch(); defer { app.terminate() }
+        let first = scheduleGhost(app, 0)
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        let before = first.label
+        first.click()
+        app.typeKey(.downArrow, modifierFlags: []); app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(app.waitUntil { self.scheduleGhost(app, 0).label != before }, "Two presses of ↓ move the ghost 30 minutes")
+        app.descendants(matching: .any)["scheduleApply"].firstMatch.click()
+        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch, timeout: 5), "Apply closes the proposal")
+        for index in 0..<5 { XCTAssertTrue(app.descendants(matching: .any)["plannerBlock-schedule-\(index)"].firstMatch.waitForExistence(timeout: 5), "Task \(index) now has a time") }
+        XCTAssertFalse(app.descendants(matching: .any)["plannerBlock-schedule-5"].firstMatch.exists, "The task that did not fit stays unscheduled")
+        // The toast's Undo runs the window's undo manager, the same call as ⌘Z.
+        let undo = app.buttons["plannerUndo"]; XCTAssertTrue(undo.waitForExistence(timeout: 5), "Apply offers Undo"); undo.click()
+        XCTAssertTrue(app.waitUntil(timeout: 8) { (0..<5).allSatisfy { !app.descendants(matching: .any)["plannerBlock-schedule-\($0)"].firstMatch.exists } }, "⌘Z removes every block in one step")
+        XCTAssertTrue(app.descendants(matching: .any)["scheduleMyDay"].firstMatch.exists)
+    }
+
+    /// ⌫ takes the selected ghost out of the proposal; the headline and the panel follow, and Apply never schedules it.
+    @MainActor func testScheduleMyDayDeleteRemovesGhost() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture"]; app.launch(); defer { app.terminate() }
+        let ghost = scheduleGhost(app, 0)
+        XCTAssertTrue(ghost.waitForExistence(timeout: 15)); ghost.click()
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertTrue(waitForDisappearance(ghost, timeout: 5), "⌫ removes the ghost")
+        XCTAssertTrue(app.waitUntil { self.scheduleHeadline(app).hasPrefix("Proposed: 4 blocks") }, "Headline was \(scheduleHeadline(app))")
+        XCTAssertFalse(app.descendants(matching: .any)["scheduleRow-schedule-0"].firstMatch.exists, "The panel drops it too")
+        app.descendants(matching: .any)["scheduleApply"].firstMatch.click()
+        XCTAssertTrue(app.descendants(matching: .any)["plannerBlock-schedule-1"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["plannerBlock-schedule-0"].firstMatch.exists)
+    }
+
+    /// The button opens the proposal from a closed Day view and Esc discards it without writing anything.
+    @MainActor func testScheduleMyDayButtonOpensAndEscapeDiscards() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture", "--schedule-closed"]; app.launch(); defer { app.terminate() }
+        let button = app.descendants(matching: .any)["scheduleMyDay"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15)); XCTAssertEqual(button.label, "Schedule my day")
+        XCTAssertFalse(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch.exists)
+        button.click()
+        XCTAssertTrue(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch, timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["plannerBlock-schedule-0"].firstMatch.exists, "Discard writes nothing")
+        XCTAssertTrue(app.plannerScheduleMenu.exists, "The other actions live in the chevron menu")
+    }
+
+    /// The states: nothing fits, and Calendar access denied (the proposal still works, with a note).
+    @MainActor func testScheduleMyDayStates() throws {
+        let tight = XCUIApplication(); tight.launchArguments = ["--uitesting", "--schedule-fixture", "--schedule-state=nofit"]; tight.launch()
+        XCTAssertTrue(tight.descendants(matching: .any)["scheduleProposalHeader"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(tight.waitUntil { self.scheduleHeadline(tight) == "No free time left today" }, "Headline was \(scheduleHeadline(tight))")
+        XCTAssertTrue(tight.buttons["scheduleMoveAllTomorrow"].waitForExistence(timeout: 5)); XCTAssertFalse(tight.buttons["scheduleApply"].exists)
+        tight.terminate()
+        let denied = XCUIApplication(); denied.launchArguments = ["--uitesting", "--schedule-fixture", "--schedule-state=denied"]; denied.launch(); defer { denied.terminate() }
+        XCTAssertTrue(denied.buttons["scheduleAllowCalendar"].waitForExistence(timeout: 15)); XCTAssertTrue(denied.buttons["scheduleApply"].exists)
+        XCTAssertTrue(denied.staticTexts["Meetings aren't shown ·"].exists || denied.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Meetings aren't shown")).firstMatch.exists)
+    }
+
+    // Estimates: a day with tasks but no estimates opens the existing Estimate step instead of a proposal.
+    @MainActor func testScheduleMyDayWithoutEstimatesOpensEstimateStep() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture", "--schedule-closed", "--schedule-state=empty"]; app.launch(); defer { app.terminate() }
+        let button = app.descendants(matching: .any)["scheduleMyDay"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15)); button.click()
+        XCTAssertTrue(app.buttons["closePlan"].waitForExistence(timeout: 5), "The Plan Your Day sheet opens")
+        XCTAssertTrue(app.staticTexts["Estimate"].exists || app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Estimate", "Estimate")).firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch.exists)
+    }
+
     @MainActor func testSavedFilterBoardLastCardCompletionAndRelaunch() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--parity-fixture"]; app.launch()
         XCTAssertTrue(app.menuBars.menuBarItems["File"].waitForExistence(timeout: 10)); app.menuCommand("File", "New Filter…")

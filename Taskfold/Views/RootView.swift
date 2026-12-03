@@ -575,6 +575,9 @@ struct RootView: View {
             }
             try? store.persist()
         }
+        if arguments.contains("--uitesting") && ScheduleFixture.enabled {
+            store.startLocal(persist: false); ScheduleFixture.apply(store: store, workspace: workspace); try? store.persist()
+        }
         if arguments.contains("--uitesting") && arguments.contains("--assignee-pattern-testing") { store.startLocal(persist: false); store.startAssigneePatternFixture(); workspace.section = .inbox }
         if arguments.contains("--uitesting") && arguments.contains("--date-phrase-testing") { store.startLocal(persist: false); store.startDatePhraseFixture(); workspace.section = .inbox }
         if arguments.contains("--uitesting") && arguments.contains("--clock-window-testing") {
@@ -817,6 +820,8 @@ struct RootView: View {
                 store.snapshot.tables["tasks"] = DayPlanFixture.tasks(user: store.userID, shutdown: DayPlanFixture.step == "shutdown")
                 store.snapshot.tables["projects"] = (store.snapshot.tables["projects"] ?? []).filter { !$0.id.hasPrefix("dayplan-") } + DayPlanFixture.projects(user: store.userID)
             }
+            // Schedule my day captures: --schedule-fixture (see ScheduleFixture) puts three meetings and six estimated tasks on today's Day view.
+            if ScheduleFixture.enabled { ScheduleFixture.apply(store: store, workspace: workspace) }
             // Day-ring captures: --day-ring-fixture=a|c|d|e|f replaces the samples with the approved mockup's day (see DayRingFixture).
             DayRingFixture.apply(store: store, workspace: workspace)
             // On-device AI captures: --ai-fixture seeds seven overdue tasks and two for today, keyed to today's date.
@@ -924,7 +929,7 @@ struct WorkspaceView: View {
             .modifier(ToolbarSearch())
         }
         .sheet(isPresented: $workspace.finderPresented, onDismiss: { workspace.finishFinderDismissal() }) { FinderView() }
-        .sheet(item: $workspace.planning) { kind in PlanDayView(kind: kind, queue: workspace.planQueue(kind)) }
+        .sheet(item: $workspace.planning, onDismiss: { workspace.planningStart = nil }) { kind in PlanDayView(kind: kind, queue: workspace.planQueue(kind), start: workspace.planningStart) }
         .sheet(isPresented: $workspace.shuttingDown) { DayPlanShutdownView() }
         .sheet(item: $workspace.brainDump) { BrainDumpView(request: $0) }
         .sheet(item: $workspace.smartReschedule) { SmartRescheduleView(request: $0) }

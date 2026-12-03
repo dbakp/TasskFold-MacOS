@@ -218,6 +218,10 @@ final class Workspace {
     var calendarDayPanel: Bool { didSet { UserDefaults.standard.set(calendarDayPanel, forKey: "mac.calendarDayPanel") } }
     /// Presents the planning sheet for a day or a week.
     var planning: PlanKind?
+    /// The Plan Your Day step to open at ("Schedule my day" with no estimates opens Estimate); cleared when the sheet closes.
+    var planningStart: DayPlanStep?
+    /// Set by Plan ▸ Schedule My Day; the Calendar Day view answers by building a proposal.
+    var scheduleMyDayPending = false
     /// Presents the end-of-day shutdown review.
     var shuttingDown = false
     /// Today's "Plan your day" tray (day-ring frame C): candidates to drag onto the ring. ⌘P on Today toggles it.
