@@ -1912,7 +1912,7 @@ extension TaskfoldMacUITests {
             XCTAssertTrue(section.waitForExistence(timeout: 5)); XCTAssertEqual(section.value as? String, "Ready")
             XCTAssertTrue(app.popUpButtons.matching(NSPredicate(format: "value == %@", "Continuity Studio")).firstMatch.exists)
             app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(app.scrollViews["inspector"].staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@", "handoff", "handoff")).firstMatch.exists)
+            XCTAssertTrue(detailsScroll(app).staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@", "handoff", "handoff")).firstMatch.exists)
             XCTAssertEqual(notesPinned(app), 1)
             XCTAssertEqual(app.descendants(matching: .any)["taskDescription"].firstMatch.value as? String, "\nPhone added a durable handoff note.Created in the native Mac app for device-switch verification.")
             retainWindow(app, name: "Native Mac project section label and notes — pass \(pass)")
@@ -1983,7 +1983,7 @@ extension TaskfoldMacUITests {
             app.typeKey(.escape, modifierFlags: [])
             retainWindow(app, name: "Native Mac rich planning inspector — pass \(pass)")
             let reminders = inspectorProperty(app, "taskReminders")
-            for _ in 0..<8 where !reminders.isHittable { app.scrollViews["inspector"].swipeUp() }
+            for _ in 0..<8 where !reminders.isHittable { detailsScroll(app).swipeUp() }
             XCTAssertTrue(reminders.isHittable); reminders.click()
             XCTAssertTrue(app.buttons["15 min before"].waitForExistence(timeout: 5)); XCTAssertTrue(app.buttons["30 min before"].exists)
             retainWindow(app, name: "Native Mac multiple planning reminders — pass \(pass)")
@@ -2023,7 +2023,7 @@ extension TaskfoldMacUITests {
         retainWindow(app, name: "Phone completion returned to Mac — \(remaining) left")
         app.typeKey(.escape, modifierFlags: [])
         let reminders = inspectorProperty(app, "taskReminders")
-        for _ in 0..<8 where !reminders.isHittable { app.scrollViews["inspector"].swipeUp() }
+        for _ in 0..<8 where !reminders.isHittable { detailsScroll(app).swipeUp() }
         XCTAssertTrue(reminders.isHittable); reminders.click()
         XCTAssertTrue(app.buttons["15 min before"].waitForExistence(timeout: 5)); XCTAssertTrue(app.buttons["30 min before"].exists)
         retainWindow(app, name: "Returned occurrence retains multiple reminders — \(remaining) left")
@@ -2676,7 +2676,7 @@ extension TaskfoldMacUITests {
         app.launchArguments = ["--continuity-offline"] + args; liveConflictLaunch(app); app.textNamed("Inbox").firstMatch.click()
         liveConflictRow(app, f.taskID).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         let title = app.descendants(matching: .any)["taskTitle"].firstMatch
-        if !title.waitForExistence(timeout: 3) { app.buttons["Inspector"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click() }
+        if !title.waitForExistence(timeout: 3) { app.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(title.waitForExistence(timeout: 5)); title.click(); app.typeKey("a", modifierFlags: .command); title.typeText(f.offlineTitle); app.typeKey(.tab, modifierFlags: [])
         _ = try waitLiveConflict(f) { self.liveConflictTask($0, f)?["title"] as? String == f.offlineTitle && ($0["pending"] as? [Any])?.count == 1 }
         // Priority is in the row's context menu.
@@ -2852,7 +2852,7 @@ extension TaskfoldMacUITests {
             let row = liveConflictRow(app, f.taskID)
             XCTAssertTrue(row.waitForExistence(timeout: 15)); row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
             let title = app.textFields["taskTitle"]
-            if !title.waitForExistence(timeout: 3) { app.buttons["Inspector"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click() }
+            if !title.waitForExistence(timeout: 3) { app.typeKey(.return, modifierFlags: []) }
             XCTAssertTrue(title.waitForExistence(timeout: 5)); XCTAssertEqual(title.value as? String, f.originalTitle)
             XCTAssertEqual(app.textViews["taskDescription"].value as? String, f.remoteNotes)
         }
@@ -2904,6 +2904,8 @@ extension TaskfoldMacUITests {
         let row = app.buttons["batchDeadline"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "The batch editor has a Deadline row", file: file, line: line); row.click()
     }
+    /// The details popover's scroll view (the one that holds the title field).
+    @MainActor private func detailsScroll(_ app: XCUIApplication) -> XCUIElement { app.scrollViews.containing(.textField, identifier: "taskTitle").firstMatch }
     /// Closes the details popover (Esc), leaving the task selected.
     @MainActor private func closeDetails(_ app: XCUIApplication) { app.typeKey(.escape, modifierFlags: []) }
     /// Opens a property chip's popover from the task detail's chip row.
@@ -2962,13 +2964,13 @@ extension TaskfoldMacUITests {
             let unset = app.buttons["taskLabels"]
             (unset.exists ? unset : app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "taskLabelChip-")).firstMatch).click()
         }
-        for _ in 0..<12 { if control.exists && control.isHittable { break }; app.scrollViews["inspector"].firstMatch.swipeUp() }
+        for _ in 0..<12 { if control.exists && control.isHittable { break }; detailsScroll(app).swipeUp() }
         XCTAssertTrue(control.exists); XCTAssertTrue(control.isHittable); return control
     }
     @MainActor private func openLabelTask(_ app: XCUIApplication, _ f: LiveConflictFixture) {
         app.textNamed("Inbox").firstMatch.click()
         let row = liveConflictRow(app, f.taskID); XCTAssertTrue(row.waitForExistence(timeout: 30)); row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-        if !app.descendants(matching: .any)["taskTitle"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Inspector"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click() }
+        if !app.descendants(matching: .any)["taskTitle"].firstMatch.waitForExistence(timeout: 3) { app.typeKey(.return, modifierFlags: []) }
     }
     @MainActor func testLiveMacQueuesIndependentLabelMembership() throws {
         continueAfterFailure = false
@@ -3050,7 +3052,7 @@ extension TaskfoldMacUITests {
         let id = try XCTUnwrap(expectedIDs.sorted().first), row = liveConflictRow(app, id)
         XCTAssertTrue(row.waitForExistence(timeout: 15)); row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         let title = app.descendants(matching: .any)["taskTitle"].firstMatch
-        if !title.waitForExistence(timeout: 3) { app.buttons["Inspector"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click() }
+        if !title.waitForExistence(timeout: 3) { app.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(title.waitForExistence(timeout: 5)); retainWindow(app, name: "Cold cloud list and inspector without edits")
         func settingsWalk(_ name: String) {
             app.typeKey(",", modifierFlags: .command)
@@ -3273,7 +3275,7 @@ extension TaskfoldMacUITests {
     @MainActor private func openCollectionTask(_ app: XCUIApplication, _ f: LiveConflictFixture) {
         app.textNamed("Inbox").firstMatch.click()
         let row = liveConflictRow(app, f.taskID); XCTAssertTrue(row.waitForExistence(timeout: 30)); row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-        if !app.descendants(matching: .any)["taskTitle"].firstMatch.waitForExistence(timeout: 3) { app.buttons["Inspector"].click() }
+        if !app.descendants(matching: .any)["taskTitle"].firstMatch.waitForExistence(timeout: 3) { app.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].firstMatch.waitForExistence(timeout: 5))
     }
     @MainActor private func revealCollectionComments(_ app: XCUIApplication) -> XCUIElement {
@@ -5974,7 +5976,7 @@ extension TaskfoldMacUITests {
         XCTAssertTrue(warning.waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertEqual(warning.value as? String ?? warning.label, "Review this task’s checklist before changing its project. Your task is unchanged.")
         openDestination(app); XCTAssertEqual(app.popUpButtons["taskProjectPicker"].value as? String, "Assignment origin")
-        let viewport = app.scrollViews["inspector"]
+        let viewport = detailsScroll(app)
         let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             warning.isHittable && warning.frame.minY >= viewport.frame.minY + 4 && warning.frame.maxY <= viewport.frame.maxY - 4
         }, object: nil)
@@ -6027,7 +6029,7 @@ extension TaskfoldMacUITests {
         app.typeKey(.escape, modifierFlags: [])
         let taskRow = app.staticTexts["title-" + assignmentRootID].firstMatch
         taskRow.click(); app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(app.scrollViews["inspector"].waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.textFields["taskTitle"].waitForNonExistence(timeout: 5), app.debugDescription)
         taskRow.click(); app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.textFields["taskTitle"].waitForExistence(timeout: 8), app.debugDescription)
         openAssigneePicker(app)
