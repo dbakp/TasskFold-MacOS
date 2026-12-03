@@ -685,6 +685,44 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["scheduleMyDay"].firstMatch.exists)
     }
 
+    /// A ghost dragged onto a meeting, and onto another ghost, sits in its own column: nothing on the grid overlaps in both directions.
+    @MainActor func testScheduleMyDayOverlappingItemsSplitIntoColumns() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture", "--schedule-overlap"]; app.launch(); defer { app.terminate() }
+        XCTAssertTrue(scheduleGhost(app, 1).waitForExistence(timeout: 15))
+        let sync = app.descendants(matching: .any)["plannerCalendar-sx-sync"].firstMatch
+        XCTAssertTrue(sync.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.waitUntil { self.scheduleGhost(app, 1).frame.minX >= sync.frame.maxX - 1 || self.scheduleGhost(app, 1).frame.maxX <= sync.frame.minX + 1 || self.scheduleGhost(app, 1).frame.minY >= sync.frame.maxY || self.scheduleGhost(app, 1).frame.maxY <= sync.frame.minY }, "The dragged ghost does not draw over the meeting")
+        let items: [XCUIElement] = [sync] + (0..<5).map { scheduleGhost(app, $0) }
+        for (i, a) in items.enumerated() { for b in items[(i + 1)...] where a.exists && b.exists {
+            XCTAssertFalse(a.frame.insetBy(dx: 1, dy: 1).intersects(b.frame), "\(a.label) overprints \(b.label)")
+        } }
+    }
+
+    /// Acceptance 2 through the real window: after Apply, Edit ▸ Undo is enabled, is named for the change, and removes every block in one step.
+    @MainActor func testScheduleMyDayApplyThenEditMenuUndo() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture"]; app.launch(); defer { app.terminate() }
+        XCTAssertTrue(scheduleGhost(app, 0).waitForExistence(timeout: 15))
+        app.descendants(matching: .any)["scheduleApply"].firstMatch.click()
+        for index in 0..<5 { XCTAssertTrue(app.descendants(matching: .any)["plannerBlock-schedule-\(index)"].firstMatch.waitForExistence(timeout: 5)) }
+        app.menuBars.menuBarItems["Edit"].click()
+        let undo = app.menuBars.menuItems.matching(NSPredicate(format: "title BEGINSWITH %@", "Undo")).firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Edit has an Undo item")
+        XCTAssertTrue(undo.isEnabled, "Edit ▸ Undo is enabled after Apply (title: \(undo.title))")
+        XCTAssertEqual(undo.title, "Undo Schedule My Day")
+        undo.click()
+        XCTAssertTrue(app.waitUntil(timeout: 8) { (0..<5).allSatisfy { !app.descendants(matching: .any)["plannerBlock-schedule-\($0)"].firstMatch.exists } }, "Edit ▸ Undo removes every block in one step")
+    }
+
+    /// ⌘Z after Apply does the same as the menu item.
+    @MainActor func testScheduleMyDayApplyThenCommandZ() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture"]; app.launch(); defer { app.terminate() }
+        XCTAssertTrue(scheduleGhost(app, 0).waitForExistence(timeout: 15))
+        app.descendants(matching: .any)["scheduleApply"].firstMatch.click()
+        XCTAssertTrue(app.descendants(matching: .any)["plannerBlock-schedule-0"].firstMatch.waitForExistence(timeout: 5))
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(app.waitUntil(timeout: 8) { (0..<5).allSatisfy { !app.descendants(matching: .any)["plannerBlock-schedule-\($0)"].firstMatch.exists } }, "⌘Z removes every block in one step")
+    }
+
     /// ⌫ takes the selected ghost out of the proposal; the headline and the panel follow, and Apply never schedules it.
     @MainActor func testScheduleMyDayDeleteRemovesGhost() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture"]; app.launch(); defer { app.terminate() }
