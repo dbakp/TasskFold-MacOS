@@ -47,7 +47,7 @@ def main():
     assert not output.exists(), 'Use a fresh task-owned workspace; never overwrite a checkout or installed app'
     assert str(output).startswith(('/private/tmp/', '/tmp/')), 'Prepare only in temporary task storage'
     output.mkdir()
-    for name in ('Taskfold', 'TaskfoldWidgets', 'TaskfoldShare', 'TaskfoldUITests', 'Scripts'):
+    for name in ('Taskfold', 'TaskfoldWidgets', 'TaskfoldShare', 'TaskfoldMCP', 'TaskfoldUITests', 'Scripts'):
         shutil.copytree(source / name, output / name, ignore=shutil.ignore_patterns('__pycache__'))
     # Test hosts never keep the hosted Backend.plist unless a human sets TASKFOLD_ALLOW_HOSTED_TESTS=1.
     import sys; sys.path.insert(0, str(Path(__file__).resolve().parent)); import test_isolation

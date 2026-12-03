@@ -21,6 +21,11 @@ let package = Package(
             swiftSettings: [.define("WIDGET_MODEL_TESTING")]
         ),
         .target(
+            name: "MCPProtocolModel",
+            path: "Taskfold/Agents",
+            sources: ["MCPProtocol.swift"]
+        ),
+        .target(
             name: "QuickAddShortcutModel",
             path: "Taskfold/GlobalQuickAdd",
             sources: ["QuickAddShortcut.swift"]
@@ -30,6 +35,6 @@ let package = Package(
             path: "Taskfold/Views",
             sources: ["InspectorTextSave.swift"]
         ),
-        .testTarget(name: "TaskfoldCoreTests", dependencies: ["TaskfoldCore", "WidgetModel", "QuickAddShortcutModel", "InspectorTextSaveModel"], path: "TaskfoldTests", resources: [.copy("Fixtures")])
+        .testTarget(name: "TaskfoldCoreTests", dependencies: ["TaskfoldCore", "WidgetModel", "QuickAddShortcutModel", "InspectorTextSaveModel", "MCPProtocolModel"], path: "TaskfoldTests", resources: [.copy("Fixtures")])
     ]
 )
