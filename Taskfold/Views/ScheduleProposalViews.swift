@@ -117,6 +117,7 @@ struct ScheduleGhostBlock: View {
         let colour = hue.color
         let compact = height < TimeGrid.compactHeight
         ZStack(alignment: .topLeading) {
+            DS.Palette.surface
             ScheduleHatch(colour: colour)
             Group {
                 if compact {

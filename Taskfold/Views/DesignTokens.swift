@@ -65,7 +65,7 @@ enum DS {
         /// A date line under a title, sentence case, never an ALL-CAPS eyebrow. 13 pt on Mac.
         static let dateLine = SwiftUI.Font.body
         /// Times on time-grid blocks.
-        static let blockTime = SwiftUI.Font.caption.weight(.semibold).width(.expanded).monospacedDigit()
+        static let blockTime = SwiftUI.Font.caption.monospacedDigit()
         /// Today's hero title beside the 72 pt day ring: Fraunces SemiBold 30 (the opsz 72 cut), relative to largeTitle.
         static let heroTitle = SwiftUI.Font.custom(displayTitleFace, size: 30, relativeTo: .largeTitle)
         /// The hero figure's lead, "4h 30m": 15 pt semibold, tabular. Its rest, " of 7h 30m", is `heroFigureRest`.

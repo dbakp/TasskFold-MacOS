@@ -65,7 +65,8 @@ struct TimeGridBlock: View {
         .padding(.leading, bar == nil ? 0 : 3)
         .background {
             let shape = RoundedRectangle(cornerRadius: TimeGrid.cornerRadius, style: .continuous)
-            if case .applied = kind { shape.fill(DS.Palette.surface); shape.fill(background) } else { shape.fill(background) }
+            // Always over an opaque ground, so the hour lines behind the grid never show through a block.
+            if case .task = kind { shape.fill(background) } else { shape.fill(DS.Palette.surface); shape.fill(background) }
         }
         .overlay(alignment: .leading) { if let bar { Rectangle().fill(bar).frame(width: 3) } }
         .overlay { border }
