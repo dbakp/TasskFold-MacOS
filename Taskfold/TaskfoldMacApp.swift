@@ -42,6 +42,8 @@ struct TaskfoldMacApp: App {
         #endif
         GlobalQuickAddController.shared.start(store: store, workspace: workspace, registersHotKey: registersHotKey)
         MenuBarClock.shared.start()
+        // The socket `taskfold-mcp` talks to (Phase 11.6). Every request is denied until the main switch is on.
+        AgentRuntime.shared.start(store: store, workspace: workspace)
     }
 
     private var menuBarInserted: Binding<Bool> {

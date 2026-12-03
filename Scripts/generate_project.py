@@ -175,3 +175,5 @@ print(f"wrote {out} with {len(app_sources)} app sources, {len(test_sources)} tes
 # Keep the independently owned share extension in regenerated release projects.
 import subprocess, sys
 subprocess.run([sys.executable, str(ROOT / "Scripts/configure_share_extension.py")], check=True)
+# The taskfold-mcp helper for AI agents (Phase 11.6): a command-line target copied into Contents/MacOS.
+subprocess.run([sys.executable, str(ROOT / "Scripts/configure_agent_helper.py")], check=True)
