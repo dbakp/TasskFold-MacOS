@@ -11,6 +11,8 @@ final class ImportUITests: XCTestCase {
     @MainActor private func launch(_ source: String, fail: String? = nil, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting", "--preview", "--import-fixture=" + source] + (fail.map { ["--import-fixture-fail=" + $0] } ?? []) + extra
+        // Captures are light unless the run sets TEST_RUNNER_TF_DARK=1, whatever the Mac's own appearance is.
+        app.launchArguments += ["-appearance", ProcessInfo.processInfo.environment["TF_DARK"] == "1" ? "dark" : "light"]
         app.launch()
         return app
     }
@@ -40,20 +42,37 @@ final class ImportUITests: XCTestCase {
         }
         return nil
     }
+    private func summaryCounts(_ app: XCUIApplication) -> (tasks: Int, subtasks: Int) {
+        let text = str(element(app, "importSummary"))
+        func number(_ pattern: String) -> Int {
+            guard let match = text.range(of: pattern, options: .regularExpression) else { return 0 }
+            return Int(text[match].prefix { $0.isNumber }) ?? 0
+        }
+        return (number(#"\d+ tasks?\b"#), number(#"\d+ subtasks?\b"#))
+    }
     @MainActor private func shot(_ app: XCUIApplication, _ name: String) {
-        let image = XCTAttachment(screenshot: app.windows.firstMatch.screenshot()); image.name = name; image.lifetime = .keepAlways; add(image)
+        // The sheet is wider than its Settings window, so the sheet itself is what gets captured.
+        let sheet = app.sheets.firstMatch
+        let image = XCTAttachment(screenshot: sheet.exists ? sheet.screenshot() : app.windows.firstMatch.screenshot()); image.name = name; image.lifetime = .keepAlways; add(image)
     }
 
     /// Preview, import, Undo, import again, then a re-import in a fresh sheet adds nothing.
-    @MainActor private func runCycle(_ app: XCUIApplication, expectingTasks added: Int, file: StaticString = #filePath, line: UInt = #line) {
+    /// The button counts what the summary calls tasks and names the subtasks that come with them. The store gains both.
+    @MainActor private func runCycle(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element(app, "importSummary").waitForExistence(timeout: 12), app.debugDescription, file: file, line: line)
         let before = storeCount(app)
         XCTAssertGreaterThanOrEqual(before, 0)
+        let counts = summaryCounts(app)
+        let added = counts.tasks + counts.subtasks
+        XCTAssertGreaterThan(added, 0, file: file, line: line)
         let button = element(app, "importButton")
-        XCTAssertEqual(button.label, "Import \(added) Tasks", file: file, line: line)
+        let expectedLabel = "Import \(counts.tasks) Tasks" + (counts.subtasks > 0 ? " and \(counts.subtasks) Subtask" + (counts.subtasks == 1 ? "" : "s") : "")
+        XCTAssertEqual(button.label, expectedLabel, file: file, line: line)
         XCTAssertTrue(button.isEnabled, file: file, line: line)
         button.click()
         XCTAssertTrue(element(app, "importDone").waitForExistence(timeout: 12), app.debugDescription, file: file, line: line)
+        let doneText = str(element(app, "importDone"))
+        XCTAssertTrue(doneText.contains("Added \(counts.tasks) tasks") && (counts.subtasks == 0 || doneText.contains("\(counts.subtasks) subtask")), "done text: \(doneText)", file: file, line: line)
         XCTAssertTrue(eventually { self.storeCount(app) == before + added }, "after import: \(storeCount(app)) vs \(before) + \(added)", file: file, line: line)
         shot(app, "done")
         // One Undo removes all of it.
@@ -102,9 +121,7 @@ final class ImportUITests: XCTestCase {
         XCTAssertTrue(eventually { self.str(element(app, "importSummary")).contains("13 tasks") }, str(element(app, "importSummary")))
         element(app, "importOptionLogbook").click()
         XCTAssertTrue(eventually { self.str(element(app, "importSummary")).contains("11 tasks") })
-        let added = Int(element(app, "importButton").label.split(separator: " ").dropFirst().first ?? "") ?? 0
-        XCTAssertGreaterThan(added, 11 - 1, "checklist items count as tasks too")
-        runCycle(app, expectingTasks: added)
+        runCycle(app)
     }
 
     @MainActor func testThingsErrorStates() throws {
@@ -136,9 +153,7 @@ final class ImportUITests: XCTestCase {
         XCTAssertTrue(text(app, "Water the plants").exists)
         XCTAssertTrue(text(app, "Habits aren’t imported").exists || text(app, "Habits aren't imported").exists)
         shot(app, "ticktick-preview")
-        let added = Int(element(app, "importButton").label.split(separator: " ").dropFirst().first ?? "") ?? 0
-        XCTAssertGreaterThan(added, 5)
-        runCycle(app, expectingTasks: added)
+        runCycle(app)
     }
 
     @MainActor func testTickTickErrorStates() throws {
@@ -176,9 +191,7 @@ final class ImportUITests: XCTestCase {
         XCTAssertTrue(element(app, "importNeedsALook").exists, "the second-and-third-weekday monthly rule can't be expressed")
         XCTAssertEqual("\(element(app, "importOptionMarkDone").value ?? "")", "0", "Reminders are not changed by default")
         shot(app, "reminders-preview")
-        let added = Int(element(app, "importButton").label.split(separator: " ").dropFirst().first ?? "") ?? 0
-        XCTAssertGreaterThan(added, 8)
-        runCycle(app, expectingTasks: added)
+        runCycle(app)
         XCTAssertFalse(element(app, "importMarkedDone").exists, "nothing was marked done")
     }
 

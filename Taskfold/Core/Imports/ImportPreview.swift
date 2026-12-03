@@ -156,6 +156,14 @@ enum ImportWording {
         if tasks == 0 { return part(subtasks, "subtask", "subtasks") }
         return part(tasks, "task", "tasks") + " and " + part(subtasks, "subtask", "subtasks")
     }
+    /// The done line: "Added 11 tasks, 3 subtasks and 6 projects from Things."
+    static func added(tasks: Int, subtasks: Int, projects: Int, from source: String) -> String {
+        var parts = [(tasks, "task", "tasks"), (subtasks, "subtask", "subtasks"), (projects, "project", "projects")]
+            .filter { $0.0 > 0 }.map { "\($0.0) " + ($0.0 == 1 ? $0.1 : $0.2) }
+        if parts.isEmpty { parts = ["0 tasks"] }
+        let list = parts.count == 1 ? parts[0] : parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+        return "Added \(list) from \(source)."
+    }
 }
 
 struct ImportPreview: Equatable, Sendable {
