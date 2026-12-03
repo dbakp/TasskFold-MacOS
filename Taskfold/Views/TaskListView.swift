@@ -515,7 +515,7 @@ struct TaskListView: View {
         .quickAddPresentation(isPresented: $quickAddVisible) {
             TaskCapturePanel(text: $workspace.quickAdd, declined: $declinedGroups, choices: $referenceChoices, prompt: quickAddPrompt,
                 context: workspace.quickEntryContext(project: captureDraft.string("project_id")), task: captureDraft, submit: submitQuickAdd,
-                onClose: { quickAddVisible = false })
+                onClose: { quickAddVisible = false }, showsMicrophone: true)
         }
         .sheet(item: $projectEditor) { NamedEditor(table: "projects", record: $0) }
         .sheet(item: $workflowCapture) { WorkflowCaptureSheet(request: $0) }

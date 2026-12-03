@@ -938,6 +938,7 @@ struct WorkspaceView: View {
         .sheet(item: $workspace.planning, onDismiss: { workspace.planningStart = nil }) { kind in PlanDayView(kind: kind, queue: workspace.planQueue(kind), start: workspace.planningStart) }
         .sheet(isPresented: $workspace.shuttingDown) { DayPlanShutdownView() }
         .sheet(item: $workspace.brainDump) { BrainDumpView(request: $0) }
+        .sheet(item: $workspace.liveCapture) { LiveCaptureSheet(request: $0) }
         .sheet(item: $workspace.smartReschedule) { SmartRescheduleView(request: $0) }
         .sheet(isPresented: $workspace.setupDay) { SetUpYourDaySheet { store.onboardingStage = .welcome } }
         .sheet(isPresented: $workspace.onboarding) { OnboardingView() }
@@ -947,6 +948,8 @@ struct WorkspaceView: View {
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("--onboarding-setup") { workspace.setupDay = true }
             else if arguments.contains("--onboarding") { Task { try? await Task.sleep(for: .milliseconds(600)); workspace.onboarding = true } }
+            // `--live-capture-open` opens the listening sheet at launch (with `--live-capture-fixture`), for captures.
+            if arguments.contains("--live-capture-open") { Task { try? await Task.sleep(for: .milliseconds(900)); workspace.openLiveCapture() } }
             #endif
             store.starterOnboardingCheck()
         }
@@ -981,6 +984,15 @@ struct WorkspaceView: View {
         .environment(listCommands)
         .focusedSceneValue(\.taskfoldPrint, printCommand)
         .accessibilityIdentifier("nativeWorkspace")
+        #if DEBUG
+        .overlay(alignment: .topLeading) {
+            // Fixture UI tests read the real number of task rows to prove an Add and its undo.
+            if LiveSpeechFactory.fixtureName != nil {
+                Color.clear.frame(width: 4, height: 4).allowsHitTesting(false).accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Task rows: \(store.rows("tasks").count)").accessibilityIdentifier("liveStoreTaskCount")
+            }
+        }
+        #endif
     }
 }
 
