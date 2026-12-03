@@ -85,6 +85,10 @@
 	<string>$(TASKFOLD_GOOGLE_CALENDAR_CLIENT_ID)</string>
 	<key>TaskfoldMicrosoftCalendarClientID</key>
 	<string>$(TASKFOLD_MICROSOFT_CALENDAR_CLIENT_ID)</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Taskfold reads your lists and reminders once, when you choose Import and pick Reminders, to copy them into Taskfold. Nothing in Reminders is changed unless you tick "Mark imported reminders done", and nothing is sent anywhere.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Taskfold asks Things for your areas, projects and to-dos when you choose Import and pick Things. It only reads them, and only while you import.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Taskfold uses the microphone only when you tap Record to dictate text or to record an audio comment on a task. A recording stays private on this device until you review who can listen and choose to publish it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

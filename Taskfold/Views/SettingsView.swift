@@ -378,11 +378,8 @@ struct AccountSettings: View {
                 }
             }
             Section("Import") {
-                if (store.localMode || !store.signedIn) && !store.todoistImportFixture {
-                    LabeledContent("Import from Todoist…") { Button("Sign In…") { requestSignIn() } }
-                } else {
-                    Button("Import from Todoist…", systemImage: "square.and.arrow.down") { importingTodoist = true }.accessibilityIdentifier("todoistImportRow")
-                }
+                // Things, TickTick and Reminders need no account; Todoist asks for one inside the sheet.
+                Button("Import…", systemImage: "square.and.arrow.down") { importingTodoist = true }.accessibilityIdentifier("todoistImportRow")
             }
             if store.signedIn && !store.localMode {
                 Section("Invitations") {
@@ -438,7 +435,11 @@ struct AccountSettings: View {
             switch workspace.settingsTab {
             case .imports: workspace.settingsTab = .account; importingTodoist = true
             case .invitations: workspace.settingsTab = .account; invitationsPresented = true
-            default: break
+            default:
+                #if DEBUG
+                // `--open-import` opens the import sheet for captures and UI tests.
+                if ProcessInfo.processInfo.arguments.contains("--open-import") { try? await Task.sleep(for: .milliseconds(400)); importingTodoist = true }
+                #endif
             }
         }
         .sheet(isPresented: $importingTodoist) { ImportSettings() }
@@ -528,21 +529,9 @@ struct AccountToolsSettings: View {
     }
 }
 
-/// The Todoist import sheet opened from Account.
+/// The import sheet opened from Account ▸ Import… and File ▸ Import…: Todoist, Things, TickTick and Reminders.
 struct ImportSettings: View {
-    @Environment(Store.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Import from Todoist").accessibilityIdentifier("todoistImportSettings").font(.title2.weight(.semibold)).frame(maxWidth: .infinity, alignment: (store.localMode || !store.signedIn) && !store.todoistImportFixture ? .center : .leading).padding(.horizontal, 20).padding(.top, 16)
-            if (store.localMode || !store.signedIn) && !store.todoistImportFixture {
-                AccountRequiredView(title: "Bring your tasks to Taskfold", detail: "Sign in to preview and import your Todoist projects, sections, labels, tasks, subtasks, and comments.")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else { TodoistImportView() }
-            Divider()
-            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }.padding(.horizontal, 12).padding(.bottom, 12)
-        }.frame(width: 560, height: 560)
-    }
+    var body: some View { ImportSheet() }
 }
 
 struct AccountRequiredView: View {
@@ -582,7 +571,7 @@ struct AccountMenu: View {
                 Button("Sign In…", systemImage: "person.crop.circle") { workspace.presentSignIn() }
             }
             Button("Account…", systemImage: "person.crop.circle") { show(.account) }
-            Button("Import from Todoist…", systemImage: "square.and.arrow.down") { show(.imports) }
+            Button("Import…", systemImage: "square.and.arrow.down") { show(.imports) }
             Button("Invitations…", systemImage: "person.2") { show(.invitations) }
             Divider()
             Button("Settings…", systemImage: "gearshape") { show(.general) }

@@ -276,6 +276,7 @@ struct TaskfoldCommands: Commands {
             Button("New Section…") { workspace.newSectionRequest += 1 }.keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled({ if case .project = workspace.section { return false }; return true }())
             Divider()
+            Button("Import…") { workspace.settingsTab = .imports; openSettings() }
             Button("Add Multiple Tasks…") { workspace.toolRequest = .multipleTasks }.disabled(!store.signedIn)
             Button("Brain Dump…") { workspace.openBrainDump() }.keyboardShortcut("b", modifiers: [.command, .option]).disabled(!store.signedIn)
         }
@@ -320,7 +321,7 @@ struct TaskfoldCommands: Commands {
             if store.localMode {
                 Button("Sign In…") { workspace.signInRequested = true }.keyboardShortcut("l", modifiers: [.command, .shift])
             }
-            Button("Import from Todoist…") { workspace.settingsTab = .imports; openSettings() }
+            Button("Import…") { workspace.settingsTab = .imports; openSettings() }
             Button("Invitations…") { workspace.settingsTab = .invitations; openSettings() }
         }
         CommandMenu("Task") {
