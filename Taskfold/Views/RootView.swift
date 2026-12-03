@@ -920,7 +920,7 @@ struct WorkspaceView: View {
             }
             .navigationSplitViewStyle(.prominentDetail)
             .navigationTitle(workspace.navigationTitle)
-            .navigationSubtitle(workspace.navigationSubtitle)
+            .navigationSubtitle(workspace.sheetTitle == nil ? workspace.navigationSubtitle : "")
             .modifier(ToolbarSearch())
         }
         .sheet(isPresented: $workspace.finderPresented, onDismiss: { workspace.finishFinderDismissal() }) { FinderView() }

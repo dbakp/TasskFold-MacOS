@@ -191,6 +191,9 @@ final class AppKitTaskTableView: NSTableView {
     override func keyDown(with event: NSEvent) {
         // Delete and Forward Delete remove the selection, as `.onDeleteCommand` did on the List.
         if [51, 117].contains(event.keyCode), event.modifierFlags.intersection([.command, .option, .control]).isEmpty, coordinator?.deleteSelection() == true { return }
+        // ⌥⌘→ / ⌥⌘← indent and outdent the selected task: layout-independent twins of ⌘] / ⌘[ (the Task menu keeps those), for keyboards
+        // that cannot type the brackets. Only the focused list gets here, so ⌥⌘arrows keep their text meaning inside any field.
+        if [123, 124].contains(event.keyCode), event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command, .option], coordinator?.indentSelection(outdent: event.keyCode == 123) == true { return }
         super.keyDown(with: event)
     }
     @objc func delete(_ sender: Any?) { _ = coordinator?.deleteSelection() }
@@ -742,6 +745,14 @@ struct AppKitTaskList: NSViewRepresentable {
         func deleteSelection() -> Bool {
             guard let table, let parent, !table.selectedRowIndexes.isEmpty else { return false }
             parent.delete(); return true
+        }
+
+        /// Indent or outdent the single selected task, as the Task menu items do; false (key ignored) when it cannot move.
+        func indentSelection(outdent: Bool) -> Bool {
+            guard let workspace = parent?.hosted.workspace, workspace.actionSelection.count == 1, let id = workspace.actionSelection.first else { return false }
+            if outdent { guard workspace.canOutdent(id) else { return false }; workspace.outdentTask(id) }
+            else { guard workspace.canIndent(id) else { return false }; workspace.indentTask(id) }
+            return true
         }
 
         func focusChanged(_ focused: Bool) {

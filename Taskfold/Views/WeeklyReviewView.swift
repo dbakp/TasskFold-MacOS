@@ -145,6 +145,9 @@ struct WeeklyReviewView: View {
         }
         .frame(minWidth: 600, idealWidth: 600, minHeight: 520, idealHeight: 680)  // wide enough for the 560 pt Quick Add overlay
         .background(Color(nsColor: .windowBackgroundColor))
+        // A sheet has no title bar of its own, so the window it covers shows this one while the review is open.
+        .onAppear { workspace.sheetTitle = "Weekly Review" }
+        .onDisappear { if workspace.sheetTitle == "Weekly Review" { workspace.sheetTitle = nil } }
         #else
         NavigationStack {
             pageScroll
