@@ -862,6 +862,11 @@ struct RootView: View {
         }
         // Applied after every fixture: they call startLocal() and reset navigation to Today while they seed.
         if let value = option("section") { workspace.section = SidebarItem(key: value) }
+        // Agents captures and tests (Phase 11.7): demo connections and an activity log, after the demo tasks exist.
+        if AgentRuntime.isFixture {
+            if arguments.contains("--agents-demo") { AgentRuntime.shared.seedDemo(store: store, workspace: workspace) }
+            Task { await AgentRuntime.shared.openDebugSurfaces() }
+        }
         #endif
     }
 }

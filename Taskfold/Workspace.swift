@@ -1123,7 +1123,7 @@ enum CalendarMode: String, CaseIterable, Identifiable {
 }
 
 enum SettingsTab: String {
-    case general, reminders, appearance, account, privacy
+    case general, reminders, appearance, agents, account, privacy
     /// Deep links only: these open Account, then present the matching sheet.
     case imports, invitations
     var visible: SettingsTab { self == .imports || self == .invitations ? .account : self }

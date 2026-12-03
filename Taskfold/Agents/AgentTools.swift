@@ -1,6 +1,7 @@
 import Foundation
 
-// The tools an AI agent can call (Phase 11.6): list_tasks, get_task, list_projects, add_tasks, get_day, propose_schedule.
+// The tools an AI agent can call: list_tasks, get_task, list_projects, add_tasks, get_day, propose_schedule (Phase 11.6),
+// update_task, complete_task and reopen_task (Phase 11.7).
 //
 // Every call goes through the same steps: `AgentAccess.check` (switch, pause, scope, project limit), redaction of what comes
 // back, the rate limiter and the bulk gate for writes, then the normal `Workspace` mutation path so undo, sync and
@@ -17,17 +18,18 @@ enum AgentToolOutcome: Equatable {
 
     private var calendar: Calendar { .current }
 
-    func run(_ tool: AgentTool, arguments: MCPObject) -> AgentToolOutcome {
+    func run(_ tool: AgentTool, arguments: MCPObject) async -> AgentToolOutcome {
         guard let store = runtime.store, let workspace = runtime.workspace else { return fail(AgentWire.Reason.failed, "Taskfold isn’t ready yet. Try again in a moment.") }
         switch tool {
         case .listTasks: return listTasks(arguments, store: store)
         case .getTask: return getTask(arguments, store: store)
         case .listProjects: return listProjects(store: store)
-        case .addTasks: return addTasks(arguments, store: store, workspace: workspace)
+        case .addTasks: return await addTasks(arguments, store: store, workspace: workspace)
         case .getDay: return getDay(arguments, store: store)
         case .proposeSchedule: return proposeSchedule(store: store)
-        case .updateTask, .completeTask, .reopenTask:
-            return fail(AgentWire.Reason.denied, "This tool isn’t available yet.")
+        case .updateTask: return await updateTask(arguments, store: store, workspace: workspace)
+        case .completeTask: return await setCompletion(arguments, complete: true, store: store, workspace: workspace)
+        case .reopenTask: return await setCompletion(arguments, complete: false, store: store, workspace: workspace)
         }
     }
 
@@ -47,17 +49,9 @@ enum AgentToolOutcome: Equatable {
 
     // MARK: Reading the store as an agent may
 
-    private func isShared(_ projectID: String?, store: Store) -> Bool {
-        guard let projectID, !projectID.isEmpty else { return false }
-        if store.nativeConversationTeamCache?.knownTeams[projectID] != nil { return true }
-        guard let project = store.record("projects", id: projectID) else { return false }
-        return project["team_id"] != .null && project["team_id"] != .string("")
-    }
+    private func isShared(_ projectID: String?, store: Store) -> Bool { runtime.isShared(projectID, store: store) }
 
-    private func projectName(_ id: String?, store: Store) -> String {
-        guard let id, !id.isEmpty else { return "Inbox" }
-        return store.record("projects", id: id)?.name ?? "Project"
-    }
+    private func projectName(_ id: String?, store: Store) -> String { runtime.projectName(id, store: store) }
 
     /// "Inbox", a project id, or a project name (exactly one, ignoring case). `found == false` when nothing matches.
     private func resolveProject(_ text: String, store: Store) -> (id: String?, found: Bool) {
@@ -69,12 +63,7 @@ enum AgentToolOutcome: Equatable {
         return (nil, false)
     }
 
-    private func snapshot(_ task: Record, store: Store) -> AgentTaskSnapshot {
-        let project = task.string("project_id")
-        let id: String? = project.isEmpty ? nil : project
-        return AgentTaskSnapshot(id: task.id, title: task.title, notes: task.string("description"), projectID: id, isShared: isShared(id, store: store),
-                                 due: task.due, priority: task.priority, isDone: task.completed)
-    }
+    private func snapshot(_ task: Record, store: Store) -> AgentTaskSnapshot { runtime.snapshot(task, store: store) }
 
     /// Open tasks (not headings) the connection may see, with notes removed unless allowed.
     private func visible(_ records: [Record], store: Store) -> [(record: Record, view: AgentTaskSnapshot)] {
@@ -180,7 +169,7 @@ enum AgentToolOutcome: Equatable {
 
     // MARK: add_tasks
 
-    private func addTasks(_ arguments: MCPObject, store: Store, workspace: Workspace) -> AgentToolOutcome {
+    private func addTasks(_ arguments: MCPObject, store: Store, workspace: Workspace) async -> AgentToolOutcome {
         guard let raw = arguments["tasks"] as? [Any] else { return invalid("tasks must be a list of text lines.") }
         guard raw.allSatisfy({ $0 is String }) else { return invalid("Every item in tasks must be text.") }
         let lines = raw.compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
@@ -199,9 +188,12 @@ enum AgentToolOutcome: Equatable {
             let wait = retryAfter.isFinite ? "Try again in \(max(1, Int(retryAfter))) seconds." : "Add fewer tasks at a time."
             return fail(AgentWire.Reason.limited, "Too many changes in a minute (the limit is 60). \(wait)")
         }
-        if case .needsConfirmation(let count) = AgentGuards.bulkGate(changing: lines.count, threshold: runtime.settings.bulkThreshold),
-           !runtime.confirmBulk(connection: connection, summary: "add \(count) tasks", count: count) {
-            return fail(AgentWire.Reason.declined, "The user declined this change in Taskfold. Nothing was added.")
+        if case .needsConfirmation(let count) = AgentGuards.bulkGate(changing: lines.count, threshold: runtime.settings.bulkThreshold) {
+            guard await runtime.confirmBulk(connection: connection, summary: "add \(count) tasks", count: count) else {
+                return fail(AgentWire.Reason.declined, "The user declined this change in Taskfold. Nothing was added.")
+            }
+            // The question can sit for a while: the switch or the connection may have changed meanwhile.
+            if case .denied(let denial) = AgentAccess.check(runtime.connection(id: connection.id) ?? connection, tool: .addTasks, targets: [target], itemCount: lines.count, settings: runtime.settings) { return denied(denial) }
         }
 
         var added: [MCPObject] = [], failed: [MCPObject] = []
@@ -214,6 +206,126 @@ enum AgentToolOutcome: Equatable {
             added.append(taskJSON(record, view: view, store: store))
         }
         return ok(["added": added, "failed": failed])
+    }
+
+    // MARK: update_task
+
+    /// A task id the connection may touch, or nil (which reads as "no such task"): out of limit, shared or not a task.
+    private func writable(_ id: String, tool: AgentTool, store: Store) -> (record: Record, view: AgentTaskSnapshot)? {
+        guard let record = store.record("tasks", id: id), TaskKind.mayComplete(record) else { return nil }
+        let view = snapshot(record, store: store)
+        guard !view.isShared || connection.includeShared, connection.projectLimit.allows(projectID: view.projectID) else { return nil }
+        return (record, view)
+    }
+
+    private static let sharedWriteMessage = "Changing tasks in shared projects isn’t available to agents yet."
+
+    private func updateTask(_ arguments: MCPObject, store: Store, workspace: Workspace) async -> AgentToolOutcome {
+        guard let id = arguments["id"] as? String, !id.isEmpty else { return invalid("id is required.") }
+        // Scope, switch and pause first, so a connection without Change learns that before anything about the task.
+        if case .denied(let denial) = AgentAccess.check(connection, tool: .updateTask, settings: runtime.settings) { return denied(denial) }
+        guard let found = writable(id, tool: .updateTask, store: store) else { return invalid("No task with that id.") }
+        let before = found.view
+        if before.isShared { return fail(AgentWire.Reason.denied, Self.sharedWriteMessage) }
+
+        var fields: [String: JSON] = [:]
+        if let value = arguments["title"] {
+            guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return invalid("title must be text that isn’t empty.") }
+            fields["title"] = .string(String(text.prefix(500)))
+        }
+        if let value = arguments["notes"] {
+            guard let text = value as? String else { return invalid("notes must be text.") }
+            guard connection.includeNotes else { return fail(AgentWire.Reason.denied, "This connection can’t change notes because Include notes is off. Change it in Taskfold Settings ▸ Agents.") }
+            fields["description"] = .string(String(text.prefix(20_000)))
+        }
+        if let value = arguments["due_date"] {
+            if value is NSNull || (value as? String)?.isEmpty == true {
+                fields.merge(["due_date": .null, "due_time": .null, "time_zone": .null, "scheduled_at": .null]) { _, new in new }
+            } else if let text = value as? String, Dates.parse(text, calendar: calendar) != nil {
+                fields.merge(TaskPlanner.dayFields(task: found.record, day: text, calendar: calendar)) { _, new in new }
+                if fields["due_date"] == nil { fields["due_date"] = .string(text) }
+            } else { return invalid("due_date must be YYYY-MM-DD, or an empty string to remove the date.") }
+        }
+        if let value = arguments["priority"] {
+            guard let number = value as? Int, (1...4).contains(number) else { return invalid("priority must be a whole number from 1 (highest) to 4.") }
+            fields["priority"] = .number(Double(number))
+        }
+        if let value = arguments["project"] {
+            guard let text = value as? String else { return invalid("project must be text.") }
+            let resolved = resolveProject(text, store: store)
+            guard resolved.found else { return invalid("No project matches “\(text.prefix(60))”. Use list_projects.") }
+            let destination = AgentTarget(projectID: resolved.id, isShared: isShared(resolved.id, store: store), taskID: id)
+            if destination.isShared { return fail(AgentWire.Reason.denied, Self.sharedWriteMessage) }
+            if case .denied(let denial) = AgentAccess.check(connection, tool: .updateTask, targets: [destination], settings: runtime.settings) { return denied(denial) }
+            fields["project_id"] = resolved.id.map { .string($0) } ?? .null
+        }
+        guard !fields.isEmpty else { return invalid("Give at least one of title, notes, due_date, priority or project to change.") }
+
+        switch runtime.limits.consume(1, connectionID: connection.id, at: runtime.now()) {
+        case .allowed: break
+        case .limited(let retryAfter): return fail(AgentWire.Reason.limited, "Too many changes in a minute (the limit is 60). Try again in \(max(1, Int(retryAfter.isFinite ? retryAfter : 60))) seconds.")
+        }
+        guard workspace.updateTasks([id], fields: fields, name: "Change Task (Agent)"), let updated = store.record("tasks", id: id) else {
+            return fail(AgentWire.Reason.failed, store.error ?? "Taskfold couldn’t change this task.")
+        }
+        let after = snapshot(updated, store: store)
+        if before.fieldValues != after.fieldValues {
+            runtime.append(AgentActivityEntry.changed(connection, time: runtime.now(), before: before, after: after))
+        }
+        return ok(["task": taskJSON(updated, view: AgentAccess.redact(after, for: connection) ?? after, store: store), "changed": before.fieldValues != after.fieldValues])
+    }
+
+    // MARK: complete_task and reopen_task
+
+    private func setCompletion(_ arguments: MCPObject, complete: Bool, store: Store, workspace: Workspace) async -> AgentToolOutcome {
+        let tool: AgentTool = complete ? .completeTask : .reopenTask
+        var requested: [String] = []
+        if let single = arguments["id"] as? String, !single.isEmpty { requested.append(single) }
+        if let many = arguments["ids"] {
+            guard let list = many as? [Any], list.allSatisfy({ $0 is String }) else { return invalid("ids must be a list of task ids.") }
+            requested += list.compactMap { $0 as? String }
+        }
+        var seen = Set<String>()
+        let ids = requested.filter { !$0.isEmpty && seen.insert($0).inserted }
+        guard !ids.isEmpty else { return invalid("Give a task id in id, or a list in ids.") }
+        guard ids.count <= AgentTool.maxAddPerCall else { return invalid("\(complete ? "Complete" : "Reopen") at most \(AgentTool.maxAddPerCall) tasks per call.") }
+        if case .denied(let denial) = AgentAccess.check(connection, tool: tool, settings: runtime.settings) { return denied(denial) }
+
+        var failed: [MCPObject] = [], unchanged: [String] = [], todo: [(record: Record, view: AgentTaskSnapshot)] = []
+        for id in ids {
+            guard let found = writable(id, tool: tool, store: store) else { failed.append(["id": id, "reason": "No task with that id."]); continue }
+            if found.view.isShared { failed.append(["id": id, "reason": Self.sharedWriteMessage]); continue }
+            if found.record.completed == complete { unchanged.append(id) } else { todo.append(found) }
+        }
+        if !todo.isEmpty {
+            switch runtime.limits.consume(todo.count, connectionID: connection.id, at: runtime.now()) {
+            case .allowed: break
+            case .limited(let retryAfter): return fail(AgentWire.Reason.limited, "Too many changes in a minute (the limit is 60). Try again in \(max(1, Int(retryAfter.isFinite ? retryAfter : 60))) seconds.")
+            }
+            if case .needsConfirmation(let count) = AgentGuards.bulkGate(changing: todo.count, threshold: runtime.settings.bulkThreshold) {
+                guard await runtime.confirmBulk(connection: connection, summary: "\(complete ? "complete" : "reopen") \(count) tasks", count: count) else {
+                    return fail(AgentWire.Reason.declined, "The user declined this change in Taskfold. Nothing was changed.")
+                }
+                if case .denied(let denial) = AgentAccess.check(runtime.connection(id: connection.id) ?? connection, tool: tool, settings: runtime.settings) { return denied(denial) }
+            }
+        }
+        // One commit, so Edit ▸ Undo takes the whole request back in one step.
+        let current = todo.compactMap { store.record("tasks", id: $0.record.id) }.filter { $0.completed != complete }
+        var changes: [Mutation] = []
+        for task in current { changes += store.toggleChanges(task) }
+        var saved = changes.isEmpty
+        if !changes.isEmpty { workspace.run(complete ? "Complete Tasks (Agent)" : "Reopen Tasks (Agent)") { saved = store.commit(changes) } }
+        guard saved else { return fail(AgentWire.Reason.failed, store.error ?? "Taskfold couldn’t save this change.") }
+
+        var done: [MCPObject] = []
+        for old in todo {
+            guard let after = store.record("tasks", id: old.record.id) else { continue }
+            let view = snapshot(after, store: store)
+            let time = runtime.now()
+            runtime.append(complete ? AgentActivityEntry.completed(connection, time: time, task: view) : AgentActivityEntry.reopened(connection, time: time, task: view))
+            done.append(taskJSON(after, view: AgentAccess.redact(view, for: connection) ?? view, store: store))
+        }
+        return ok([complete ? "completed" : "reopened": done, "already": unchanged, "failed": failed])
     }
 
     // MARK: Days

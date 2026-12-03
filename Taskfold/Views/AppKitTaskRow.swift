@@ -219,6 +219,11 @@ enum TaskListEngine {
         }
         let attachments = task["attachments"].list.count
         if attachments > 0 { meta.append(Meta(icon: AKSymbol.image("paperclip", size: size), accessibilityLabel: attachments == 1 ? "1 attachment" : "\(attachments) attachments")) }
+        // An agent wrote this task in the last day (Phase 11.7): a 10 pt plug and its short name in tertiary ink.
+        if let agent = AgentRuntime.shared.attribution(for: task.id) {
+            meta.append(Meta(icon: AKSymbol.image("powerplug", size: 10), text: text(agent.shortName, AKPalette.tertiary),
+                             accessibilityLabel: "Added by " + agent.shortName, identifier: "agentAttribution-" + task.id))
+        }
         if let date = Self.dateText(planning, task: task, compact: context.compactDate) {
             dateText = date
             meta.append(Meta(text: text(date, planning.overdue && Self.role(planning, task: task) == .overdue ? AKPalette.overdue : AKPalette.secondary),
@@ -281,6 +286,7 @@ enum TaskListEngine {
         if note != nil || parentLine != nil {
             let symbol = !task.string("deadline_date").isEmpty || task["is_recurring"].flag || !task["comments"].list.isEmpty || !task["attachments"].list.isEmpty
                 || (mayComplete && task.durationMinutes != nil && context.scope != .today) || store.childProgress(of: task.id).total > 0 || store.dependencyIndicator(for: task) != nil
+                || AgentRuntime.shared.attribution(for: task.id) != nil
             if symbol { meta = [Meta(icon: NSImage())] }
         }
     }
@@ -1109,7 +1115,7 @@ final class AppKitTaskCell: NSTableCellView {
             let placed = l.meta[index]
             // A deadline reads in ink on a selected row.
             let deadline = selected && item.identifier?.hasPrefix("deadline-") == true
-            if let rect = placed.icon, let icon = item.icon { AKSymbol.draw(icon, in: rect, color: prominent ? softWhite : deadline ? AKPalette.primary : AKPalette.secondary) }
+            if let rect = placed.icon, let icon = item.icon { AKSymbol.draw(icon, in: rect, color: prominent ? softWhite : deadline ? AKPalette.primary : item.identifier?.hasPrefix("agentAttribution-") == true ? AKPalette.tertiary : AKPalette.secondary) }
             if let rect = placed.text, let text = item.text { (prominent ? Self.inked(text, item.isDate ? white : softWhite) : deadline ? Self.recolored(text, AKPalette.primary) : text).draw(with: rect, options: [.usesLineFragmentOrigin]) }
             if let rect = placed.pip, let color = item.pip { color.setFill(); NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5).fill() }
         }

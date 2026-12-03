@@ -243,6 +243,7 @@ struct TaskInspectorForm: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
+            AgentAddedByLine(taskID: taskID)
             if rowsMode, let back = workspace.inspectorBackTitle {
                 Button { if saveNow() { workspace.popInspector() } } label: {
                     Label(back.isEmpty ? "Back" : back, systemImage: "chevron.left").font(DS.Font.taskMeta).lineLimit(1)

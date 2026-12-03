@@ -40,6 +40,7 @@ struct SettingsView: View {
                 case .general: pane(.general) { GeneralSettings() }
                 case .reminders: pane(.reminders) { RemindersSettings() }
                 case .appearance: pane(.appearance) { AppearanceSettings() }
+                case .agents: pane(.agents) { AgentsSettings() }
                 case .account, .imports, .invitations: pane(.account) { AccountSettings() }
                 case .privacy: pane(.privacy) { PrivacySettings() }
                 }
@@ -70,12 +71,13 @@ private struct SettingsWindowTitle: NSViewRepresentable {
 }
 
 extension SettingsTab {
-    static let toolbarTabs: [SettingsTab] = [.general, .reminders, .appearance, .account, .privacy]
+    static let toolbarTabs: [SettingsTab] = [.general, .reminders, .appearance, .agents, .account, .privacy]
     var title: String {
         switch self {
         case .general: "General"
         case .reminders: "Reminders"
         case .appearance: "Appearance"
+        case .agents: "Agents"
         case .account, .imports, .invitations: "Account"
         case .privacy: "Privacy"
         }
@@ -85,6 +87,7 @@ extension SettingsTab {
         case .general: "gearshape"
         case .reminders: "bell"
         case .appearance: "paintpalette"
+        case .agents: "powerplug"
         case .account, .imports, .invitations: "person.crop.circle"
         case .privacy: "hand.raised"
         }
@@ -158,6 +161,7 @@ extension SettingsView {
         switch parts[0] {
         case "reminders": pane = AnyView(RemindersSettings())
         case "appearance": pane = AnyView(AppearanceSettings())
+        case "agents": pane = AnyView(AgentsSettings())
         case "account": pane = AnyView(AccountSettings())
         case "privacy": pane = AnyView(PrivacySettings())
         case "import": pane = AnyView(ImportSettings())
