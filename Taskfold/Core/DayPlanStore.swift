@@ -85,4 +85,32 @@ extension Store {
             return changes.isEmpty ? true : commit(changes, remember: false)
         } catch { self.error = error.localizedDescription; return false }
     }
+
+    // MARK: Day at a glance (Core/Briefing.swift)
+
+    /// "Not today" was tapped for today. Read from the same `view_orders` rows as the planned and shutdown markers.
+    var briefingDismissed: Bool { Briefing.dismissed(rows: rows(Briefing.table), account: userID, today: calendarContext.today) }
+
+    /// Momentum vacation mode covers today: no cards.
+    func briefingVacation(now: Date = Date()) -> Bool {
+        if let goals = productivityGoals, case .on = goals.vacationStatus(now: now) { return true }
+        return false
+    }
+
+    /// "Not today": hides the morning card until tomorrow. Written without an undo entry, like the other day markers.
+    @discardableResult
+    func dismissBriefing() -> Bool {
+        commitDayPlan { try Briefing.markDismissed(rows: rows(Briefing.table), account: userID, today: calendarContext.today) }
+    }
+
+    /// Which card Today shows now, if any. `events` are today's calendar events; `calendarConnected` false means the card
+    /// falls back to working hours. Shared tasks are never suggested for Someday.
+    func briefing(events: [PlannerEvent], calendarConnected: Bool, now: Date = Date()) -> Briefing.Outcome {
+        let today = calendarContext.today
+        // Only overdue candidates can be suggested, so only they are checked for sharing.
+        let shared = Set(tasks.filter { !$0.completed && !$0.string("due_date").isEmpty && $0.string("due_date") < today && hasSharedTaskSelection([$0.id]) }.map(\.id))
+        return Briefing.outcome(Briefing.Inputs(tasks: tasks, events: events, calendarConnected: calendarConnected, hours: workingHours, state: dayPlanState,
+                                                dismissed: briefingDismissed, vacation: briefingVacation(now: now), completedToday: completedTodayRoots(now: now),
+                                                sharedTaskIDs: shared, now: now))
+    }
 }
