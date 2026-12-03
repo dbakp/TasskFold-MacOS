@@ -28,6 +28,9 @@ struct CalendarView: View {
     /// Briefly highlights today's header when Today is pressed while today is already showing (mac-r2 CAL-3).
     @State private var todayFlash = false
     @Namespace private var dayNamespace
+    /// "Schedule my day": the open proposal, shared by the planner (strip and ghosts), the panel and the keys.
+    @State private var proposal = ScheduleProposal()
+    private var proposing: Bool { proposal.isActive && mode == .day }
 
     private var calendar: Calendar { Calendar.current }
     private var today: Date { calendar.startOfDay(for: Date()) }
@@ -120,7 +123,10 @@ struct CalendarView: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             .layoutPriority(1)
-            if showsDayPanel {
+            if proposing && proxy.size.width >= 1000 {
+                Divider()
+                ScheduleProposalPanel(proposal: proposal).frame(width: 280).frame(maxHeight: .infinity)
+            } else if showsDayPanel {
                 Divider()
                 dayPanel
                     .frame(width: min(300, max(240, proxy.size.width * 0.3)))
@@ -187,8 +193,25 @@ struct CalendarView: View {
             // navigation in the calendar until the new date receives focus.
             if (mode == .month && gridNavigationActive) || (mode == .year && yearNavigationActive) { refocusCalendar() }
         }
-        .onChange(of: workspace.calendarDay) { _, _ in page = page(containing: selected, mode: mode) }
+        .onChange(of: workspace.calendarDay) { _, _ in proposal.discard(); page = page(containing: selected, mode: mode) }
+        .onChange(of: workspace.scheduleMyDayPending, initial: true) { _, pending in
+            guard pending else { return }
+            workspace.scheduleMyDayPending = false; proposal.startRequest += 1
+        }
+        .onDeleteCommand(perform: proposing ? { proposal.removeSelected() } : nil)
+        .onChange(of: proposal.focusTick) { _, _ in calendarFocused = true }  // arrows and Delete go to the selected ghost
+        #if DEBUG
+        .task {
+            // `--schedule-fixture` opens the proposal once the fixture tasks are in the store.
+            guard ScheduleFixture.opensProposal else { return }
+            try? await Task.sleep(for: .milliseconds(700)); proposal.startRequest += 1
+            try? await Task.sleep(for: .milliseconds(500))
+            if ScheduleFixture.overlap, let id = proposal.selected, let day = proposal.plan?.context.day, let at = calendar.date(bySettingHour: 10, minute: 10, second: 0, of: day) { proposal.move(id, to: at) }
+            if ScheduleFixture.lifted { proposal.dragging = proposal.selected }
+        }
+        #endif
         .onChange(of: workspace.calendarMode) { _, _ in
+            proposal.discard()
             gridNavigationActive = false
             yearNavigationActive = false
             focusedGridDay = nil
@@ -208,8 +231,18 @@ struct CalendarView: View {
         }
         .onChange(of: quickAddVisible) { _, shown in if !shown { refocusCalendar() } }  // the overlay, unlike the sheet before it, does not hand focus back
         .onDisappear { quickAddVisible = false }
-        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .escape], phases: .down) { press in
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .escape, .delete, .deleteForward], phases: .down) { press in
             guard !quickAddVisible, press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
+            // A proposal owns the arrows (15 minutes) and Delete (take the block out); Return and Escape are Apply and Discard in its strip.
+            if proposing {
+                switch press.key {
+                case .upArrow: proposal.nudge(-15); return .handled
+                case .downArrow: proposal.nudge(15); return .handled
+                case .delete, .deleteForward: proposal.removeSelected(); return .handled
+                case .leftArrow, .rightArrow: return .handled
+                default: return .ignored
+                }
+            }
             // The native grid can retain focus at its collection rather than a cell.
             if mode == .month && gridNavigationActive { return monthGridKey(press, day: selected) }
             if mode == .month && press.key == .downArrow {
@@ -257,6 +290,14 @@ struct CalendarView: View {
             var saved = false
             workspace.run("Fit My Day") { saved = store.applyDayFit(fit, tasks: tasks) }
             return saved
+        }, proposal: proposal, scheduleDay: { plan in
+            // Start times through the normal Store path as one undo group: ⌘Z reverts every block, and the one-way Calendar writer
+            // (when "Time blocks in Calendar" is on) follows the tasks.
+            var saved = false
+            workspace.run("Schedule My Day") { saved = store.applyDayFit(plan.fit, tasks: store.tasks) }
+            return saved
+        }, addEstimates: {
+            workspace.planningStart = .estimate; workspace.planning = .day
         })
     }
 
