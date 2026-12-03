@@ -302,7 +302,7 @@ final class TaskfoldMacUITests: XCTestCase {
 
     @MainActor func testTodoistImportPreviewFailureAndSafeRetry() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--todoist-import-testing"]; app.launch(); defer { app.terminate() }
-        app.menuBars.menuBarItems["Account"].click(); app.menuItems["Import from Todoist…"].click()
+        app.menuBars.menuBarItems["Account"].click(); app.menuBars.menuBarItems["Account"].menus.menuItems["Import…"].click(); app.buttons["importSource-todoist"].firstMatch.click()
         let field = app.secureTextFields["todoistToken"]
         XCTAssertTrue(field.waitForExistence(timeout: 5)); field.click(); field.typeText("fixture-native-token-0001")
         app.buttons["todoistPreview"].click()
@@ -1765,7 +1765,7 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(app.textFields["authEmail"].waitForExistence(timeout: 10))
         app.buttons["Cancel"].click()  // the sign-in sheet's only way out is Cancel (Esc)
         app.menuBars.menuBarItems["Account"].click()
-        app.menuItems["Import from Todoist…"].click()
+        app.menuBars.menuBarItems["Account"].menus.menuItems["Import…"].click(); app.buttons["importSource-todoist"].firstMatch.click()
         XCTAssertTrue(app.descendants(matching: .any)["todoistImportSettings"].waitForExistence(timeout: 5))
         // The Import pane's own Sign In… (the sidebar card has one with the same title, so exclude it by identifier).
         // Import is a sheet over Settings ▸ Account now; its own Sign In… is the one in the sheet.
@@ -4739,7 +4739,7 @@ extension TaskfoldMacUITests {
         guard ["com.dbakp.taskfold.mac.workflowteststeameditbridge.runner.xctrunner", "com.dbakp.taskfold.mac.workflowteststeameditbridge.runner"].contains(Bundle.main.bundleIdentifier ?? "") else { throw XCTSkip("Reserved isolated Mac heading host required") }
         continueAfterFailure = false
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--workflow-fixture", "--todoist-import-testing", "-localMode", "YES"]; app.launch(); defer { app.terminate() }
-        app.menuBars.menuBarItems["Account"].click(); app.menuItems["Import from Todoist…"].click()
+        app.menuBars.menuBarItems["Account"].click(); app.menuBars.menuBarItems["Account"].menus.menuItems["Import…"].click(); app.buttons["importSource-todoist"].firstMatch.click()
         let field = app.secureTextFields["todoistToken"]; XCTAssertTrue(field.waitForExistence(timeout: 8))
         let window = app.windows.containing(.secureTextField, identifier: "todoistToken").firstMatch
         func reveal(_ control: XCUIElement, top: Bool = false) {
