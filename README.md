@@ -13,7 +13,7 @@ Scripts/              # Project generation, tests, packaging and publishing
 supabase/             # Backend migrations and isolation fixtures
 ```
 
-After adding Swift files or resources, run `python3 Scripts/generate_project.py`. The generated project contains only repository-local inputs. No iOS checkout is required. Xcode resolves the pinned AppAuth package.
+After adding Swift files or resources, add them to `Taskfold.xcodeproj/project.pbxproj` by hand (PBXFileReference, PBXBuildFile, group child and Sources/Resources phase entry) and check with a Release build of the Taskfold scheme, which also builds the widgets. The checked-in project is the source of truth; `Scripts/generate_project.py` is retired. The project contains only repository-local inputs. No iOS checkout is required. Xcode resolves the pinned AppAuth package.
 
 ## Run
 

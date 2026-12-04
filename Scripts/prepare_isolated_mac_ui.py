@@ -52,8 +52,11 @@ def main():
     # Test hosts never keep the hosted Backend.plist unless a human sets TASKFOLD_ALLOW_HOSTED_TESTS=1.
     import sys; sys.path.insert(0, str(Path(__file__).resolve().parent)); import test_isolation
     test_isolation.isolate_backend_plist(output / 'Taskfold')
-    (output / 'Taskfold.xcodeproj/xcshareddata/xcschemes').mkdir(parents=True)
-    shutil.copy2(source / 'Taskfold.xcodeproj/xcshareddata/xcschemes/Taskfold.xcscheme', output / 'Taskfold.xcodeproj/xcshareddata/xcschemes/Taskfold.xcscheme')
+    # The checked-in project, shared scheme and Taskfold.xctestplan are the source of truth (the old
+    # generator is retired). Copy them as they are; only the extension targets this variant does not
+    # embed are removed from the copy by project_variants.py below.
+    shutil.copytree(source / 'Taskfold.xcodeproj', output / 'Taskfold.xcodeproj', ignore=shutil.ignore_patterns('xcuserdata'))
+    shutil.copy2(source / 'Taskfold.xctestplan', output / 'Taskfold.xctestplan')
     # Namespaces only: preserve app behavior, synchronization contracts and test actions.
     changes = {}
     task_type = bundle + '.task'
@@ -110,9 +113,9 @@ def main():
     if args.share_extension:
         share_entitlements = {'com.apple.security.app-sandbox': True, 'com.apple.security.application-groups': [app_group]}
         (output / 'TaskfoldShare/TaskfoldShare.entitlements').write_bytes(plistlib.dumps(share_entitlements))
-    env = dict(os.environ, TASKFOLD_WIDGETS='1' if widgets else '0', TASKFOLD_SHARE='1' if args.share_extension else '0')
-    subprocess.run(['python3', str(output / 'Scripts/generate_project.py')], env=env, check=True, capture_output=True, text=True)
     project = output / 'Taskfold.xcodeproj/project.pbxproj'
+    subprocess.run(['python3', str(output / 'Scripts/project_variants.py'), str(project),
+                    '--widgets', '1' if widgets else '0', '--share', '1' if args.share_extension else '0'], check=True, capture_output=True, text=True)
     text = project.read_text().replace('PRODUCT_BUNDLE_IDENTIFIER = com.dbakp.taskfold.mac;', 'PRODUCT_BUNDLE_IDENTIFIER = ' + bundle + ';').replace('PRODUCT_BUNDLE_IDENTIFIER = com.dbakp.taskfold.mac.uitests;', 'PRODUCT_BUNDLE_IDENTIFIER = ' + bundle + '.runner;')
     text = text.replace('com.dbakp.taskfold.mac.share', bundle + '.share')
     assert text.count('PRODUCT_BUNDLE_IDENTIFIER = ' + bundle + ';') == 2
@@ -123,6 +126,8 @@ def main():
         assert 'TaskfoldWidgets.appex' in text
     else:
         assert 'TaskfoldWidgets.appex' not in text
+    assert ('TaskfoldShare.appex' in text) == args.share_extension
+    assert (output / 'Taskfold.xctestplan').exists() and 'Taskfold.xctestplan' in (output / 'Taskfold.xcodeproj/xcshareddata/xcschemes/Taskfold.xcscheme').read_text()
     project.write_text(text)
     # A missing App Group must never fall back to the installed app's projection.
     for path in paths:
