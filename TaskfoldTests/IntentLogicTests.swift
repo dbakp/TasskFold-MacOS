@@ -182,4 +182,66 @@ final class IntentLogicTests: XCTestCase {
         XCTAssertFalse(IntentEntityAccess.allowed(signedIn: true, protectedDataAvailable: false))
         XCTAssertFalse(IntentEntityAccess.allowed(signedIn: false, protectedDataAvailable: true))
     }
+
+    // MARK: Siri result cards (Phase 11.14)
+
+    /// A task finished earlier today (UTC, matching the test calendar), due today.
+    private func finished(_ id: String, _ title: String, due: String) -> Record {
+        var record = task(id, title, due: due, done: true)
+        record["completed_at"] = .string("2026-11-12T09:30:00Z")
+        return record
+    }
+
+    func testWhatsLeftListsOverdueAndDueTodayFirstThenFinishedTodayAndCountsWhatIsLeft() {
+        var timed = task("t", "Renew the parking permit", due: today); timed["due_time"] = .string("16:00"); timed["duration_minutes"] = .number(30)
+        var long = task("l", "Write the summary", due: "2026-11-10", priority: 1); long["duration_minutes"] = .number(45)
+        let facts = WhatsLeftFacts.make(tasks: [timed, finished("f", "Sketch the next chapter", due: today), long, task("later", "Next week", due: "2026-11-19")], today: today, calendar: calendar)
+        XCTAssertEqual(facts.rows.map(\.id), ["l", "t", "f"], "priority first, then the day's order; finished last")
+        XCTAssertEqual(facts.rows.map(\.done), [false, false, true])
+        XCTAssertEqual(facts.rows.map(\.overdue), [true, false, false])
+        XCTAssertEqual(facts.rows[1].time, "16:00")
+        XCTAssertEqual(facts.leftCount, 2); XCTAssertEqual(facts.hiddenCount, 0); XCTAssertEqual(facts.minutesLeft, 75)
+        XCTAssertEqual(facts.headline, "2 left · 1h 15m")
+        XCTAssertEqual(facts.spoken, "2 tasks left today: Write the summary, Renew the parking permit.")
+    }
+
+    func testWhatsLeftShowsAtMostFiveRowsAndSaysHowManyAreHidden() {
+        let many = (1...8).map { task("x\($0)", "Task \($0)", due: today) }
+        let facts = WhatsLeftFacts.make(tasks: many, today: today, calendar: calendar)
+        XCTAssertEqual(facts.rows.count, 5); XCTAssertEqual(facts.leftCount, 8); XCTAssertEqual(facts.hiddenCount, 3)
+        XCTAssertTrue(facts.spoken.hasSuffix("and 3 more."))
+        XCTAssertEqual(facts.headline, "8 left")
+    }
+
+    func testWhatsLeftIgnoresHeadingsFutureTasksAndTasksFinishedOnAnotherDay() {
+        var oldDone = task("o", "Done yesterday", due: today, done: true); oldDone["completed_at"] = .string("2026-11-11T09:30:00Z")
+        let heading = Record(["id": .string("h"), "title": .string("Heading"), "is_heading": .bool(true), "due_date": .string(today)])
+        let facts = WhatsLeftFacts.make(tasks: [oldDone, heading, task("n", "Next week", due: "2026-11-19"), task("u", "No date")], today: today, calendar: calendar)
+        XCTAssertTrue(facts.rows.isEmpty); XCTAssertEqual(facts.headline, "Nothing left today")
+        XCTAssertEqual(facts.spoken, "Nothing is left today. A little space to breathe.")
+    }
+
+    func testWhatsLeftSaysAllDoneWhenOnlyFinishedRowsRemain() {
+        let facts = WhatsLeftFacts.make(tasks: [finished("f", "Sketch", due: today)], today: today, calendar: calendar)
+        XCTAssertEqual(facts.headline, "All done"); XCTAssertEqual(facts.leftCount, 0)
+        XCTAssertEqual(facts.rows.map(\.done), [true])
+    }
+
+    func testAddedTaskFactsDescribeTheDateTheProjectAndTheHeader() {
+        var plumber = task("p", "Call the plumber", due: "2026-11-13", project: "home"); plumber["due_time"] = .string("09:00")
+        let facts = AddedTaskFacts.make(task: plumber, projectName: "Home", now: now, calendar: calendar)
+        XCTAssertEqual(facts.dueText, "Tomorrow 9:00"); XCTAssertEqual(facts.projectName, "Home"); XCTAssertEqual(facts.header, "Added to Home")
+        let inbox = AddedTaskFacts.make(task: task("i", "Buy stamps"), projectName: nil, now: now, calendar: calendar)
+        XCTAssertNil(inbox.dueText); XCTAssertNil(inbox.projectName); XCTAssertEqual(inbox.header, "Added to Inbox")
+        XCTAssertEqual(AddedTaskFacts.make(task: task("t", "Today", due: today), projectName: " ", now: now, calendar: calendar).dueText, "Today")
+        XCTAssertEqual(AddedTaskFacts.make(task: task("w", "Later", due: "2026-11-20"), projectName: nil, now: now, calendar: calendar).dueText, "Fri 20 Nov")
+    }
+
+    func testUndoRemovesExactlyTheAddedTaskAndNothingElse() {
+        let rows = [task(a, "Added one"), task(b, "Another")]
+        XCTAssertEqual(IntentUndoAdd.resolve(taskID: a, tasks: rows, shared: false), .remove(a))
+        XCTAssertEqual(IntentUndoAdd.resolve(taskID: "missing", tasks: rows, shared: false), .alreadyGone)
+        XCTAssertEqual(IntentUndoAdd.resolve(taskID: "", tasks: rows, shared: false), .alreadyGone)
+        XCTAssertEqual(IntentUndoAdd.resolve(taskID: a, tasks: rows, shared: true), .shared, "shared tasks are reviewed in the app")
+    }
 }

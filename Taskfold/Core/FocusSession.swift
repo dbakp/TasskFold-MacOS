@@ -77,6 +77,18 @@ struct FocusSession: Equatable, Sendable {
         var next = self; next.elapsedMilliseconds = elapsed(at: now); next.changedAt = try commandTime(now)
         next.runningSince = nil; next.status = .stopped; return next
     }
+    /// Adds minutes to a session that has not ended or run out (the Lock Screen "+5 min"). Progress already made is kept,
+    /// the running clock restarts from now, and a session never grows past 180 minutes.
+    func extended(byMinutes minutes: Int, at now: Date) throws -> Self {
+        guard status != .stopped, !finished(at: now) else { throw FocusFailure(message: "Start a new session to focus again.") }
+        guard (1...180).contains(minutes), durationSeconds + minutes * 60 <= 10_800 else {
+            throw FocusFailure(message: "A Focus session can last at most 180 minutes.")
+        }
+        var next = self; next.elapsedMilliseconds = elapsed(at: now); next.changedAt = try commandTime(now)
+        next.durationSeconds += minutes * 60
+        if status == .running { next.runningSince = next.changedAt }
+        return next
+    }
     /// A portable backup is a paused checkpoint, never a timer that starts itself on restore.
     func checkpoint(at now: Date) throws -> Self { status == .running ? try paused(at: now) : self }
     private func commandTime(_ date: Date) throws -> Int64 {
@@ -220,4 +232,37 @@ struct FocusTaskCatalog {
 }
 private extension String {
     var nonemptyFocusName: String? { let value = trimmingCharacters(in: .whitespacesAndNewlines); return value.isEmpty ? nil : value }
+}
+
+/// What to do with the Lock Screen / Dynamic Island activity, judged against the one session the app holds.
+/// A pure decision, so start, update and end are tested without ActivityKit.
+enum FocusActivityAction: Equatable, Sendable {
+    case none
+    case start(FocusActivityState, staleDate: Date?)
+    case update(FocusActivityState, staleDate: Date?)
+    /// The activity is over: the session ended, ran out, or its task is gone or done.
+    case end
+    /// A different session replaced the one on screen: end that one, then start this.
+    case replace(FocusActivityState, staleDate: Date?)
+}
+
+enum FocusActivityPlan {
+    /// `showing` is what the live activity displays now (nil when there is none).
+    static func resolve(session: FocusSession?, taskTitle: String?, taskOpen: Bool, showing: FocusActivityState?, now: Date) -> FocusActivityAction {
+        guard let session, session.status != .stopped, taskOpen, !session.finished(at: now) else { return showing == nil ? .none : .end }
+        let state = state(for: session, title: taskTitle, now: now)
+        // The system marks an activity stale at the scheduled end, so one left behind by a killed app says so.
+        let stale = state.endDate
+        guard let showing else { return .start(state, staleDate: stale) }
+        if showing.sessionID != state.sessionID { return .replace(state, staleDate: stale) }
+        return showing == state ? .none : .update(state, staleDate: stale)
+    }
+    static func state(for session: FocusSession, title: String?, now: Date) -> FocusActivityState {
+        let name = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // While running the end date says it all; a paused clock is frozen. Keeping a ticking number out of a running
+        // state means an unchanged session compares equal and is never re-sent.
+        let remaining = session.status == .running ? 0 : Int(ceil(session.remaining(at: now)))
+        return FocusActivityState(sessionID: session.id, title: name.isEmpty ? "Focus" : String(name.prefix(120)), durationSeconds: session.durationSeconds,
+                                  running: session.status == .running, endDate: session.endDate, remainingSeconds: remaining)
+    }
 }

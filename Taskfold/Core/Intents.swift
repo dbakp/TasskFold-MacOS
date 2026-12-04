@@ -158,28 +158,44 @@ struct AddTaskIntent: AppIntent {
     }
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
+        switch await IntentTaskAdder.add(text: text, project: project, due: due, priority: priority) {
+        case .message(let message): return .result(dialog: "\(message)")
+        case .added(let task): return .result(dialog: "\(IntentTaskAdder.confirmation(task))")
+        }
+    }
+}
+
+/// The outcome of adding a task by voice or Shortcuts: the task that was saved, or what to say instead.
+enum IntentAddOutcome { case added(Record), message(String) }
+
+/// Adds one task through the same Quick Add parser and Store path as the app. Shared by the plain Add Task action and
+/// the Siri result card, so both behave identically.
+enum IntentTaskAdder {
+    static func confirmation(_ task: Record) -> String {
+        let when = task.due.map { " for " + $0.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()) } ?? ""
+        return "Added “\(task.title)”\(when)."
+    }
+    @MainActor static func add(text: String, project: ProjectEntity?, due: String?, priority: TaskPriorityOption?) async -> IntentAddOutcome {
         let store = Store.shared
-        guard store.signedIn else { return .result(dialog: "Open Taskfold and sign in first.") }
+        guard store.signedIn else { return .message("Open Taskfold and sign in first.") }
         let initial = QuickEntry(text, context: store.quickEntryContext())
         if let project = initial.updates["project_id"], text.contains("+") { _ = try? await store.refreshProjectMembers(project.text) }
         let parsed = QuickEntry(text, context: store.quickEntryContext())
-        if let warning = parsed.warnings.first { return .result(dialog: "\(warning)") }
+        if let warning = parsed.warnings.first { return .message("\(warning)") }
         var dueDay: String?
         if let due, !due.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard let day = IntentDate.day(phrase: due, date: nil, preferences: store.datePhrasePreferences ?? DatePhrasePreferences()) else {
-                return .result(dialog: "I couldn’t read “\(due)” as a date. Try tomorrow or next Friday.")
-            }
+                return .message("I couldn’t read “\(due)” as a date. Try tomorrow or next Friday.") }
             dueDay = day
         }
-        if let project, store.record("projects", id: project.id) == nil { return .result(dialog: "That project is no longer available.") }
+        if let project, store.record("projects", id: project.id) == nil { return .message("That project is no longer available.") }
         let task = IntentAddOptions.apply(to: parsed.applying(to: Record.task(user: store.userID)), project: project?.id, dueDay: dueDay, priority: priority?.rawValue)
-        guard !task.title.isEmpty else { return .result(dialog: "Include a task name as well as its details.") }
+        guard !task.title.isEmpty else { return .message("Include a task name as well as its details.") }
         for label in parsed.updates["labels"]?.list ?? [] where !store.labels.contains(where: { $0.name == label.text }) {
-            guard store.save("labels", Record(["id": .string(UUID().uuidString.lowercased()), "user_id": .string(store.userID), "name": label, "color": .string("#e31e4b")])) else { return .result(dialog: "Taskfold could not save that label.") }
+            guard store.save("labels", Record(["id": .string(UUID().uuidString.lowercased()), "user_id": .string(store.userID), "name": label, "color": .string("#e31e4b")])) else { return .message("Taskfold could not save that label.") }
         }
-        guard !task.title.trimmingCharacters(in: .whitespaces).isEmpty, store.save("tasks", task) else { return .result(dialog: "Taskfold could not add that task.") }
-        let when = task.due.map { " for " + $0.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()) } ?? ""
-        return .result(dialog: "Added “\(task.title)”\(when).")
+        guard !task.title.trimmingCharacters(in: .whitespaces).isEmpty, store.save("tasks", task) else { return .message("Taskfold could not add that task.") }
+        return .added(task)
     }
 }
 
@@ -430,10 +446,21 @@ struct TaskfoldFocusFilter: SetFocusFilterIntent {
 /// Move to Date stay available as Shortcuts actions without a spoken phrase. Add one here only after removing one.
 struct TaskfoldShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        #if os(iOS)
+        // iOS 26 and later answer these two with interactive result cards (SiriSnippets.swift). They take the phrases
+        // and slots of Add Task and Due Today, which stay available as Shortcuts actions and keep their spoken replies.
+        if #available(iOS 26, *) {
+            AppShortcut(intent: AddTaskWithCardIntent(), phrases: ["Add a task to \(.applicationName)", "New \(.applicationName) task"],
+                        shortTitle: "Add Task", systemImageName: "plus.circle.fill")
+            AppShortcut(intent: WhatsLeftTodayIntent(), phrases: ["What’s left today in \(.applicationName)", "What’s due today in \(.applicationName)", "Show my \(.applicationName) tasks"],
+                        shortTitle: "What’s Left", systemImageName: "sun.max.fill")
+        }
+        #else
         AppShortcut(intent: AddTaskIntent(), phrases: ["Add a task to \(.applicationName)", "New \(.applicationName) task"],
                     shortTitle: "Add Task", systemImageName: "plus.circle.fill")
         AppShortcut(intent: TodayTasksIntent(), phrases: ["What’s due today in \(.applicationName)", "Show my \(.applicationName) tasks"],
                     shortTitle: "Due Today", systemImageName: "sun.max.fill")
+        #endif
         AppShortcut(intent: CompleteTaskIntent(), phrases: ["Complete \(\.$task) in \(.applicationName)", "Complete a task in \(.applicationName)"],
                     shortTitle: "Complete Task", systemImageName: "checkmark.circle.fill")
         AppShortcut(intent: SearchTasksIntent(), phrases: ["Search \(.applicationName) tasks", "Find a task in \(.applicationName)"],
