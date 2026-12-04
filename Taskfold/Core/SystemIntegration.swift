@@ -108,7 +108,7 @@ extension Store {
     }
     func reloadSystemControls() {
         #if canImport(WidgetKit) && os(iOS)
-        ControlCenter.shared.reloadAllControls()
+        if #available(iOS 18, *) { ControlCenter.shared.reloadAllControls() }
         #endif
     }
 
@@ -241,7 +241,7 @@ extension Store {
             persist(current)
         }
         // Refresh the task names Siri and Spotlight can put into App Shortcut phrases.
-        TaskfoldShortcuts.updateAppShortcutParameters()
+        if #available(iOS 17.4, macOS 14.4, *) { TaskfoldShortcuts.updateAppShortcutParameters() }
         if debugBuild, arguments.contains(SpotlightIndexPolicy.fixtureFlag) { await writeDebugReport() }
     }
 
@@ -249,8 +249,8 @@ extension Store {
         let item = CSSearchableItem(uniqueIdentifier: document.identifier, domainIdentifier: document.domain, attributeSet: SpotlightAttributes.make(document))
         // Share the entity with Spotlight and Siri, keeping the identifiers the app routes on.
         switch document.kind {
-        case .task: if let record = store.record("tasks", id: document.recordID) { item.associateAppEntity(TaskEntity(record)) }
-        case .project: if let record = store.record("projects", id: document.recordID) { item.associateAppEntity(ProjectEntity(record)) }
+        case .task: if let record = store.record("tasks", id: document.recordID) { if #available(iOS 18, macOS 15, *) { item.associateAppEntity(TaskEntity(record)) } }
+        case .project: if let record = store.record("projects", id: document.recordID) { if #available(iOS 18, macOS 15, *) { item.associateAppEntity(ProjectEntity(record)) } }
         }
         return item
     }

@@ -287,6 +287,7 @@ struct GetTasksIntent: AppIntent {
     }
 }
 
+@available(iOS 18, macOS 15, *)
 struct OpenProjectIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Project"
     static let description = IntentDescription("Opens a project in Taskfold.")
@@ -300,6 +301,7 @@ struct OpenProjectIntent: AppIntent {
     }
 }
 
+@available(iOS 18, macOS 15, *)
 struct ShowListIntent: AppIntent {
     static let title: LocalizedStringResource = "Show Today, Upcoming or Inbox"
     static let description = IntentDescription("Opens Taskfold on Today, Upcoming or Inbox.")
@@ -377,6 +379,7 @@ struct MoveTaskToDateIntent: AppIntent {
     }
 }
 
+@available(iOS 18, macOS 15, *)
 struct OpenTaskIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Task"
     static let description = IntentDescription("Opens a task in Taskfold.")
@@ -444,6 +447,9 @@ struct TaskfoldFocusFilter: SetFocusFilterIntent {
 
 /// The system allows at most 10 App Shortcuts per app, and this provider holds exactly 10. Reschedule and
 /// Move to Date stay available as Shortcuts actions without a spoken phrase. Add one here only after removing one.
+/// App Shortcuts need the availability-aware builder from iOS 17.4, so iOS 17.0 to 17.3 simply have none. The three
+/// Open/Show shortcuts need OpenURLIntent, which starts at iOS 18.
+@available(iOS 17.4, macOS 14.4, *)
 struct TaskfoldShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         #if os(iOS)
@@ -467,15 +473,19 @@ struct TaskfoldShortcuts: AppShortcutsProvider {
                     shortTitle: "Search Tasks", systemImageName: "magnifyingglass")
         AppShortcut(intent: GetTasksIntent(), phrases: ["Get \(\.$filter) tasks from \(.applicationName)"],
                     shortTitle: "Get Tasks", systemImageName: "list.bullet")
-        AppShortcut(intent: OpenProjectIntent(), phrases: ["Open \(\.$project) in \(.applicationName)"],
-                    shortTitle: "Open Project", systemImageName: "folder.fill")
-        AppShortcut(intent: ShowListIntent(), phrases: ["Show \(\.$list) in \(.applicationName)"],
-                    shortTitle: "Show List", systemImageName: "tray.fill")
+        if #available(iOS 18, macOS 15, *) {
+            AppShortcut(intent: OpenProjectIntent(), phrases: ["Open \(\.$project) in \(.applicationName)"],
+                        shortTitle: "Open Project", systemImageName: "folder.fill")
+            AppShortcut(intent: ShowListIntent(), phrases: ["Show \(\.$list) in \(.applicationName)"],
+                        shortTitle: "Show List", systemImageName: "tray.fill")
+        }
         AppShortcut(intent: MoveTaskToTomorrowIntent(), phrases: ["Move \(\.$task) to tomorrow in \(.applicationName)", "Push \(\.$task) to tomorrow in \(.applicationName)"],
                     shortTitle: "Move to Tomorrow", systemImageName: "calendar.badge.clock")
         AppShortcut(intent: StartFocusSessionIntent(), phrases: ["Focus on \(\.$task) in \(.applicationName)", "Start a focus session in \(.applicationName)"],
                     shortTitle: "Start Focus", systemImageName: "timer")
-        AppShortcut(intent: OpenTaskIntent(), phrases: ["Open \(\.$task) in \(.applicationName)"],
-                    shortTitle: "Open Task", systemImageName: "arrow.up.forward.app")
+        if #available(iOS 18, macOS 15, *) {
+            AppShortcut(intent: OpenTaskIntent(), phrases: ["Open \(\.$task) in \(.applicationName)"],
+                        shortTitle: "Open Task", systemImageName: "arrow.up.forward.app")
+        }
     }
 }
