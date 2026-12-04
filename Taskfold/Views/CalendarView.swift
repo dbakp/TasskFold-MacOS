@@ -662,7 +662,7 @@ struct CalendarView: View {
         return Button { openMonth(month) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(month.formatted(.dateTime.month(.wide))).font(.system(size: 13, weight: .semibold)).foregroundStyle(isCurrent ? Color.taskfold : .primary)
+                    Text(month.formatted(.dateTime.month(.wide))).font(.custom(DS.Font.screenTitleFace, size: 13, relativeTo: .subheadline)).foregroundStyle(isCurrent ? Color.taskfold : .primary)
                     Spacer()
                     if total > 0 { Text("\(total)").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary) }
                 }
@@ -750,7 +750,7 @@ struct CalendarView: View {
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(calendar.isDate(selected, inSameDayAs: today) ? "Today" : selected.formatted(.dateTime.weekday(.wide)))
-                    .font(.headline).id(Dates.day(selected)).transition(.textSwap)
+                    .font(.custom(DS.Font.screenTitleFace, size: 15, relativeTo: .headline)).id(Dates.day(selected)).transition(.textSwap)
                 HStack(spacing: 4) {
                     Text(selected.formatted(.dateTime.day().month(.wide).year()))
                     Text("·")

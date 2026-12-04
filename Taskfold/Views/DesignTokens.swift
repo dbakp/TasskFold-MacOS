@@ -26,8 +26,8 @@ enum DS {
         static let xl: CGFloat = 20
     }
 
-    /// Dynamic Type text styles by role (Mac column). Screen titles are Fraunces SemiBold; other display text is
-    /// SF Pro Expanded semibold; rows and controls stay SF. Every time and count is tabular.
+    /// Dynamic Type text styles by role (Mac column). Titles are Fraunces SemiBold; everything else is
+    /// SF Pro at normal width, never Expanded; rows and controls stay SF. Every time and count is tabular.
     enum Font {
         /// Registers the bundled Fraunces files for this process. `ATSApplicationFontsPath` normally does it, but a bundle that
         /// ships the fonts in a subfolder, or a launch that loads them late, would otherwise render titles in SF. Call at launch.
