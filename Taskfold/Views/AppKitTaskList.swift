@@ -661,8 +661,12 @@ struct AppKitTaskList: NSViewRepresentable {
             return cell
         }
 
-        /// The table row of a task line (its first, when the task shows in several groups).
-        func row(forTask id: String) -> Int? { owns ? taskRows[id]?.first : nil }
+        /// The table row of a task line (its first, when the task shows in several groups). Nil once the section has moved
+        /// on: the next list takes this table over (`makeNSView` re-parents it), and anything anchored to it would be torn
+        /// down in the middle of SwiftUI's update.
+        func row(forTask id: String) -> Int? { owns && isCurrent ? taskRows[id]?.first : nil }
+        /// Whether this list still belongs to the section on screen.
+        var isCurrent: Bool { parent?.isCurrent() != false }
 
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { lines.indices.contains(row) && lines[row].kind == .task }
 
