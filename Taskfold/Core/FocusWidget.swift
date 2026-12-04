@@ -110,3 +110,38 @@ public struct FocusSessionLink: Equatable, Sendable {
         return Self(account: account)
     }
 }
+
+/// What a Lock Screen or Dynamic Island Focus activity shows. A bounded, credential-free value: the task title
+/// and a clock. While running, `endDate` drives the system's own countdown, so nothing needs a push to tick.
+/// While paused the time is frozen in `remainingSeconds` (0 while running).
+public struct FocusActivityState: Codable, Hashable, Sendable {
+    public var sessionID: String
+    public var title: String
+    public var durationSeconds: Int
+    public var running: Bool
+    public var endDate: Date?
+    public var remainingSeconds: Int
+    public init(sessionID: String, title: String, durationSeconds: Int, running: Bool, endDate: Date?, remainingSeconds: Int) {
+        self.sessionID = sessionID; self.title = title; self.durationSeconds = durationSeconds
+        self.running = running; self.endDate = endDate; self.remainingSeconds = remainingSeconds
+    }
+    /// "Focus · 25 min".
+    public var heading: String {
+        let minutes = durationSeconds / 60
+        return "Focus · \(minutes) min" + (running ? "" : " · Paused")
+    }
+    /// The whole session, ending at `endDate`, so a timer view starts with the progress already made.
+    public var interval: ClosedRange<Date>? {
+        guard running, let endDate else { return nil }
+        return endDate.addingTimeInterval(-Double(durationSeconds))...endDate
+    }
+    /// Fraction of the session done, 0 to 1, as of `date`.
+    public func progress(at date: Date) -> Double {
+        let total = Double(durationSeconds)
+        guard total > 0 else { return 0 }
+        let left = running ? max(0, endDate?.timeIntervalSince(date) ?? Double(remainingSeconds)) : Double(remainingSeconds)
+        return min(1, max(0, 1 - left / total))
+    }
+    /// "18:42" for a frozen clock.
+    public var frozenClock: String { String(format: "%02d:%02d", remainingSeconds / 60, remainingSeconds % 60) }
+}

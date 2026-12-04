@@ -184,3 +184,99 @@ enum FocusControlPlan: Equatable, Sendable {
         }
     }
 }
+
+/// What the "What's left today?" result card shows: the open tasks due today or overdue, then those finished today,
+/// at most five rows in all. Pure, so it is tested against fixture records. Checking a box runs `CompleteTaskIntent`.
+struct WhatsLeftFacts: Equatable, Sendable {
+    struct Row: Equatable, Sendable, Identifiable {
+        var id: String
+        var title: String
+        /// "16:00" for a timed task, empty otherwise.
+        var time: String
+        var overdue: Bool
+        var priority: Int
+        var done: Bool
+    }
+    static let rowLimit = 5
+    var rows: [Row]
+    /// Open tasks due today or overdue, including any beyond the rows shown.
+    var leftCount: Int
+    /// Open tasks that did not fit in the rows.
+    var hiddenCount: Int
+    /// Estimated minutes of the open tasks, where they have an estimate.
+    var minutesLeft: Int
+
+    static func make(tasks: [Record], today: String, calendar: Calendar = .current) -> WhatsLeftFacts {
+        func due(_ task: Record) -> String { task.string("due_date") }
+        let open = IntentTaskSelection.ordered(IntentTaskSelection.open(tasks).filter { !due($0).isEmpty && due($0) <= today })
+        let finished = IntentTaskSelection.ordered(tasks.filter { task in
+            guard TaskKind.mayComplete(task), task.completed, !task.id.isEmpty, !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !due(task).isEmpty, due(task) <= today, let stamp = TaskPlanning.instant(task.string("completed_at")) else { return false }
+            return Self.day(stamp, calendar: calendar) == today
+        })
+        func row(_ task: Record, done: Bool) -> Row {
+            Row(id: task.id, title: task.title.trimmingCharacters(in: .whitespacesAndNewlines), time: task.string("due_time"),
+                overdue: !done && due(task) < today, priority: task.priority, done: done)
+        }
+        let shown = (open.map { row($0, done: false) } + finished.map { row($0, done: true) }).prefix(rowLimit)
+        return WhatsLeftFacts(rows: Array(shown), leftCount: open.count, hiddenCount: max(0, open.count - shown.filter { !$0.done }.count),
+                              minutesLeft: open.reduce(0) { $0 + ($1.durationMinutes ?? 0) })
+    }
+    private static func day(_ date: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+    /// "2 left · 1h 15m", "All done", or "Nothing left today".
+    var headline: String {
+        if leftCount == 0 { return rows.isEmpty ? "Nothing left today" : "All done" }
+        return "\(leftCount) left" + (minutesLeft > 0 ? " · " + DayPlan.duration(minutesLeft) : "")
+    }
+    /// What Siri says.
+    var spoken: String {
+        if leftCount == 0 { return rows.isEmpty ? "Nothing is left today. A little space to breathe." : "Everything due today is done." }
+        let names = rows.filter { !$0.done }.map(\.title).joined(separator: ", ")
+        return "\(leftCount == 1 ? "1 task" : "\(leftCount) tasks") left today: \(names)\(hiddenCount > 0 ? " and \(hiddenCount) more" : "")."
+    }
+}
+
+/// The result card after "Add task": the task, its chips, and where it went.
+struct AddedTaskFacts: Equatable, Sendable {
+    var taskID: String
+    var title: String
+    /// "Tomorrow 9:00", "Today", "Mon 7 Dec"; nil when the task has no date.
+    var dueText: String?
+    var projectName: String?
+    var priority: Int
+    var header: String { "Added to " + (projectName ?? "Inbox") }
+
+    static func make(task: Record, projectName: String?, now: Date = Date(), calendar: Calendar = .current) -> AddedTaskFacts {
+        var due: String?
+        if let date = Dates.parse(task.string("due_date"), calendar: calendar) {
+            let cal = calendar
+            let gap = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: date)).day ?? 0
+            var day: String
+            switch gap {
+            case 0: day = "Today"
+            case 1: day = "Tomorrow"
+            case -1: day = "Yesterday"
+            default:
+                let f = DateFormatter(); f.calendar = cal; f.timeZone = cal.timeZone; f.locale = Locale(identifier: "en_US_POSIX")
+                f.dateFormat = "EEE d MMM"; day = f.string(from: date)
+            }
+            let time = task.string("due_time")
+            due = time.isEmpty ? day : "\(day) \(time.hasPrefix("0") ? String(time.dropFirst()) : time)"
+        }
+        let name = (projectName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return AddedTaskFacts(taskID: task.id, title: task.title, dueText: due, projectName: name.isEmpty ? nil : name, priority: task.priority)
+    }
+}
+
+/// What the Undo button on the "Added" card does: remove exactly the task it added, and nothing else.
+enum IntentUndoAdd: Equatable, Sendable {
+    case remove(String), alreadyGone, shared
+
+    static func resolve(taskID: String, tasks: [Record], shared: Bool) -> IntentUndoAdd {
+        guard !taskID.isEmpty, tasks.contains(where: { $0.id == taskID }) else { return .alreadyGone }
+        return shared ? .shared : .remove(taskID)
+    }
+}

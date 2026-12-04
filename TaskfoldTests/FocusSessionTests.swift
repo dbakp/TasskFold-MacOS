@@ -179,6 +179,77 @@ final class FocusSessionTests: XCTestCase {
             XCTAssertThrowsError(try backup.plan(current: Snapshot(tables: ["tasks": [task()], FocusSessionChange.table: [current]]), account: account, policy: .backupValues))
         }
     }
+    // MARK: Lock Screen activity (Phase 11.14)
+
+    func testExtendingARunningSessionAddsMinutesAndKeepsProgress() throws {
+        let value = try session(), later = start.addingTimeInterval(600)
+        let more = try value.extended(byMinutes: 5, at: later)
+        XCTAssertEqual(more.durationSeconds, 1800)
+        XCTAssertEqual(more.remaining(at: later), 1200, accuracy: 0.001, "15 minutes were left, 5 are added")
+        XCTAssertEqual(more.endDate, start.addingTimeInterval(1800))
+        XCTAssertEqual(try FocusSession(document: more.document), more, "the extended session is still a valid, syncable document")
+    }
+    func testExtendingAPausedSessionKeepsItPaused() throws {
+        let paused = try session().paused(at: start.addingTimeInterval(300)), later = start.addingTimeInterval(900)
+        let more = try paused.extended(byMinutes: 5, at: later)
+        XCTAssertEqual(more.status, .paused); XCTAssertNil(more.runningSince)
+        XCTAssertEqual(more.remaining(at: later), 1500, accuracy: 0.001)
+        XCTAssertEqual(try FocusSession(document: more.document), more)
+    }
+    func testExtendingRefusesEndedFinishedAndOversizedSessions() throws {
+        let value = try session(minutes: 175)
+        XCTAssertThrowsError(try value.extended(byMinutes: 6, at: start), "175 + 6 passes 180")
+        XCTAssertEqual(try value.extended(byMinutes: 5, at: start).durationSeconds, 10_800)
+        XCTAssertThrowsError(try value.extended(byMinutes: 0, at: start))
+        XCTAssertThrowsError(try value.stopped(at: start.addingTimeInterval(5)).extended(byMinutes: 5, at: start.addingTimeInterval(6)))
+        XCTAssertThrowsError(try session(minutes: 1).extended(byMinutes: 5, at: start.addingTimeInterval(61)), "a finished timer is not revived")
+    }
+
+    func testActivityStartsWithARunningSessionAndNamesItsTask() throws {
+        let value = try session()
+        guard case .start(let state, let stale) = FocusActivityPlan.resolve(session: value, taskTitle: "Draft the onboarding essay", taskOpen: true, showing: nil, now: start) else { return XCTFail("expected a start") }
+        XCTAssertEqual(state.title, "Draft the onboarding essay"); XCTAssertEqual(state.heading, "Focus · 25 min")
+        XCTAssertTrue(state.running); XCTAssertEqual(state.endDate, start.addingTimeInterval(1500)); XCTAssertEqual(stale, state.endDate, "stale at the scheduled end")
+        XCTAssertEqual(state.interval, start...start.addingTimeInterval(1500))
+        XCTAssertEqual(state.progress(at: start.addingTimeInterval(375)), 0.25, accuracy: 0.0001)
+    }
+    func testActivityIsQuietWhileNothingChangesAndUpdatesOnPauseResumeAndExtend() throws {
+        let value = try session()
+        let shown = FocusActivityPlan.state(for: value, title: "Task", now: start)
+        XCTAssertEqual(FocusActivityPlan.resolve(session: value, taskTitle: "Task", taskOpen: true, showing: shown, now: start.addingTimeInterval(400)), .none, "a ticking clock is not an update")
+        let paused = try value.paused(at: start.addingTimeInterval(400))
+        guard case .update(let frozen, let stale) = FocusActivityPlan.resolve(session: paused, taskTitle: "Task", taskOpen: true, showing: shown, now: start.addingTimeInterval(400)) else { return XCTFail("expected an update") }
+        XCTAssertFalse(frozen.running); XCTAssertEqual(frozen.remainingSeconds, 1100); XCTAssertEqual(frozen.frozenClock, "18:20"); XCTAssertNil(frozen.endDate); XCTAssertNil(stale)
+        XCTAssertEqual(frozen.heading, "Focus · 25 min · Paused"); XCTAssertEqual(frozen.progress(at: start.addingTimeInterval(9999)), 400.0 / 1500, accuracy: 0.0001, "frozen")
+        let resumed = try paused.resumed(at: start.addingTimeInterval(700))
+        guard case .update(let running, _) = FocusActivityPlan.resolve(session: resumed, taskTitle: "Task", taskOpen: true, showing: frozen, now: start.addingTimeInterval(700)) else { return XCTFail("expected an update") }
+        XCTAssertTrue(running.running); XCTAssertEqual(running.endDate, start.addingTimeInterval(700 + 1100))
+        let more = try resumed.extended(byMinutes: 5, at: start.addingTimeInterval(800))
+        guard case .update(let longer, _) = FocusActivityPlan.resolve(session: more, taskTitle: "Task", taskOpen: true, showing: running, now: start.addingTimeInterval(800)) else { return XCTFail("expected an update") }
+        XCTAssertEqual(longer.durationSeconds, 1800); XCTAssertEqual(longer.heading, "Focus · 30 min")
+    }
+    func testActivityEndsWhenTheSessionEndsRunsOutOrItsTaskIsDoneOrGone() throws {
+        let value = try session(), shown = FocusActivityPlan.state(for: value, title: "Task", now: start)
+        XCTAssertEqual(FocusActivityPlan.resolve(session: try value.stopped(at: start.addingTimeInterval(10)), taskTitle: "Task", taskOpen: true, showing: shown, now: start.addingTimeInterval(10)), .end, "ended in the app")
+        XCTAssertEqual(FocusActivityPlan.resolve(session: nil, taskTitle: nil, taskOpen: false, showing: shown, now: start), .end, "ended elsewhere")
+        XCTAssertEqual(FocusActivityPlan.resolve(session: value, taskTitle: "Task", taskOpen: true, showing: shown, now: start.addingTimeInterval(1500)), .end, "a 25 minute session ends itself at 0")
+        XCTAssertEqual(FocusActivityPlan.resolve(session: value, taskTitle: "Task", taskOpen: false, showing: shown, now: start.addingTimeInterval(10)), .end, "its task was completed or removed")
+        XCTAssertEqual(FocusActivityPlan.resolve(session: nil, taskTitle: nil, taskOpen: false, showing: nil, now: start), .none, "nothing to end")
+        XCTAssertEqual(FocusActivityPlan.resolve(session: value, taskTitle: "Task", taskOpen: false, showing: nil, now: start), .none, "and none is started for a task that is done")
+    }
+    func testActivityReplacesAnotherSessionsActivityAndNeverShowsAnEmptyTitle() throws {
+        let old = FocusActivityPlan.state(for: try session(), title: "Old", now: start)
+        let newer = try FocusSession(taskID: taskID, minutes: 10, now: start.addingTimeInterval(60), id: UUID())
+        guard case .replace(let state, _) = FocusActivityPlan.resolve(session: newer, taskTitle: "  ", taskOpen: true, showing: old, now: start.addingTimeInterval(60)) else { return XCTFail("expected a replace") }
+        XCTAssertEqual(state.title, "Focus"); XCTAssertEqual(state.durationSeconds, 600)
+        let long = FocusActivityPlan.state(for: newer, title: String(repeating: "x", count: 500), now: start)
+        XCTAssertEqual(long.title.count, 120)
+    }
+    func testActivityStateRoundTripsThroughCodable() throws {
+        let state = FocusActivityPlan.state(for: try session(), title: "Task", now: start)
+        XCTAssertEqual(try JSONDecoder().decode(FocusActivityState.self, from: JSONEncoder().encode(state)), state)
+    }
+
 }
 
 
@@ -251,4 +322,5 @@ final class FocusTaskCatalogTests: XCTestCase {
         XCTAssertTrue(FocusTaskCatalog.selectable(legacy, tasks: [row]))
         row["task_generation"] = .string("new-incarnation"); XCTAssertFalse(FocusTaskCatalog.selectable(legacy, tasks: [row]))
     }
+
 }
