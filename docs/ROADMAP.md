@@ -320,7 +320,11 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
   - [x] Mac (#295): morning and wrap-up cards under the Today ring, buttons reuse Schedule my day, Plan your day, Someday and Shutdown; 12 UI tests.
   - [x] Fix (Mac #297, iOS #309): the card now takes its figures from the Today ring, with a test that both agree in every state.
   - [x] iOS (#310): the same cards on iPhone and iPad, replacing the planning chip while shown; 12 UI tests on each device.
-- [ ] 11.14 iOS: Siri snippets and the focus-session Live Activity (replaces the dismiss-only stub).
+- [x] 11.14 iOS: Siri snippets and the focus-session Live Activity (replaces the dismiss-only stub).
+  - [x] iOS #312 (Core mirror Mac #299): focus Live Activity on the Lock Screen and Dynamic Island with Pause/Resume, +5 min and Done; Siri cards for Add task (with Undo) and What's left today (tick to complete). Core suites pass in both repos.
+  - [ ] On a real iPhone (owner): lock the phone during a focus session and check the Lock Screen and Dynamic Island, including that the compact island shows a ring (the in-app capture draws a spinner); ask Siri "What's left today".
+  - [ ] iPhone Duo: open and half-open posture check (needs simulator access); the default posture looks right and full screen is not forced.
+  - Note: on iOS 18 to 25 the spoken Add and Due Today phrases are gone (App Shortcuts cap of 10); the actions stay in Shortcuts. Kept as is, since iOS 26 is current.
 - [ ] 11.15 Both: craft: ring close, the fold, empty Today, the two-note sound.
 
 **Decisions (the owner approved every default in bold on 3 December 2026)**
