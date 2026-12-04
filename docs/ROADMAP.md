@@ -327,7 +327,8 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
   - Note: on iOS 18 to 25 the spoken Add and Due Today phrases are gone (App Shortcuts cap of 10); the actions stay in Shortcuts. Kept as is, since iOS 26 is current.
 - [ ] 11.15 Both: craft: ring close, the fold, empty Today, the two-note sound.
   - [x] Mac #301 (Core mirror iOS #314, `CraftMoments.swift`, 13 tests): the last planned task closes the ring once a day (600 ms sweep to a crimson ring with a check, a 0.2 s fade with Reduce Motion), "Day done · 4h planned, 4h done" and the Tomorrow line; the two-note `complete-ring.wav` only when the completion sound is on; completed rows fold up along their top edge (the earlier crease-and-fly fold stays for Today rows with a ring segment); empty Today reads "A clear day." with Open Inbox and Pick from Someday only when those hold tasks. A string-typed sound preference no longer reads as on. 7 new UI tests.
-  - [ ] Mac fix: on an empty Today the header still shows the dashed ring and "No estimates yet" above "A clear day."; the designer's frame shows only the clear-day ring.
+  - [x] Mac fix (#303): on an empty Today the header shows only the title and date above "A clear day." (the ring returns while a drag is active, as the drop target); 2 UI tests.
+  - [ ] Mac UI tests `testDayRingPlanTrayPlansAndUndoes` and `testRowClickThenSpaceCompletesAfterSidebarFocus` fail on unchanged main too (not caused by 11.15); fix them.
   - [ ] iOS: the same craft moments, the This Evening option, and the iPad import sheet polish.
 
 **Decisions (the owner approved every default in bold on 3 December 2026)**
