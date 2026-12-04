@@ -94,6 +94,7 @@ final class Workspace {
         didSet {
             UserDefaults.standard.set(section.key, forKey: "macSection")
             guard section != oldValue else { return }
+            details.closeIfAnchoredToList()
             quickAddPresentation.cancel()
             finderTaskID = nil
             navigationSubtitle = ""

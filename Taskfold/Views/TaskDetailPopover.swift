@@ -84,6 +84,14 @@ import AppKit
         windows.removeAll()
     }
 
+    /// The section is about to change: the next list takes over the shared table this popover points into, and removing
+    /// the table from its old home closes the popover in the middle of SwiftUI's update (a layout loop). Close it first,
+    /// here, outside any update. A popover pointing at the window itself (a board card, the Finder) stays.
+    func closeIfAnchoredToList() {
+        guard popover != nil, let workspace, let table = AppKitTableShelf.shelf(for: workspace).scroll, anchoredView?.isDescendant(of: table) == true else { return }
+        discardPopover()
+    }
+
     // MARK: Moving between tasks
 
     /// ⌘↓ / ⌘↑: the popover follows to the next or previous task of the list on screen.
@@ -283,13 +291,17 @@ import AppKit
     private func anchor(forTask id: String) -> Anchor? {
         guard let workspace else { return nil }
         let window = NSApp.mainWindow ?? parentWindow ?? NSApp.keyWindow
-        if let scroll = AppKitTableShelf.shelf(for: workspace).scroll, let table = scroll.documentView as? AppKitTaskTableView,
+        let shared = AppKitTableShelf.shelf(for: workspace).scroll
+        if let scroll = shared, let table = scroll.documentView as? AppKitTaskTableView,
            table.window != nil, table.window === window || window == nil, let coordinator = table.coordinator, let row = coordinator.row(forTask: id) {
             table.scrollRowToVisible(row)
             return Anchor(view: table, rect: titleRect(table.rect(ofRow: row)), edge: table.isFlipped ? .maxY : .minY)
         }
+        // The shared table still shows the list of the section just left (an external open changed the section a moment
+        // ago): the next list takes the table over, so nothing inside it can anchor a popover. Fall through to the window.
+        let leaving = shared.flatMap { ($0.documentView as? AppKitTaskTableView)?.coordinator?.isCurrent } == false
         // The SwiftUI List: each realized row carries a marker (`ListScrollRowMarker`).
-        if let root = window?.contentView, let marker = markers(in: root).first(where: { $0.taskID == id }), marker.window != nil {
+        if let root = window?.contentView, let marker = markers(in: root).first(where: { $0.taskID == id && !(leaving && shared.map($0.isDescendant(of:)) == true) }), marker.window != nil {
             return Anchor(view: marker, rect: titleRect(marker.bounds), edge: marker.isFlipped ? .maxY : .minY)
         }
         // A board card, a calendar block: the place that was just double-clicked.
