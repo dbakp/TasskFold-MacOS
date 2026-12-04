@@ -57,12 +57,9 @@ PYNOTARY
 PROJECT_BACKUP="$(mktemp -d)"
 cp Taskfold.xcodeproj/project.pbxproj "$PROJECT_BACKUP/project.pbxproj"
 cp Taskfold.xcodeproj/xcshareddata/xcschemes/Taskfold.xcscheme "$PROJECT_BACKUP/Taskfold.xcscheme"
-if [ "$MODE" != "distribution" ]; then
-  TASKFOLD_WIDGETS=1 TASKFOLD_SHARE=1 python3 Scripts/generate_project.py >/dev/null
-fi
 if [ "$MODE" = "distribution" ]; then
   echo "▸ Building Release (distribution: ad hoc signature, no widget extension)"
-  TASKFOLD_WIDGETS=0 TASKFOLD_SHARE=0 python3 Scripts/generate_project.py >/dev/null
+  python3 Scripts/project_variants.py Taskfold.xcodeproj/project.pbxproj --widgets 0 --share 0
   xcodebuild -project Taskfold.xcodeproj -scheme Taskfold -configuration Release -derivedDataPath "$BUILD" \
     CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" DEVELOPMENT_TEAM="" \
     PROVISIONING_PROFILE_SPECIFIER="" CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO CODE_SIGN_ENTITLEMENTS=Taskfold/Taskfold-Distribution.entitlements \

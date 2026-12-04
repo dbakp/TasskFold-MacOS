@@ -51,11 +51,6 @@ def verify_project(release_policy):
     if any(sorted(names) != ['Debug', 'Release'] for names in seen.values()) or not versions or len(versions) != len(builds) or len(set(versions)) != 1 or len(set(builds)) != 1:
         raise ValueError('App/extensions project release versions differ or are missing')
     validate_version(versions[0], builds[0], release_policy)
-    generator = ROOT / 'Scripts/generate_project.py'
-    if generator.exists():
-        generated = generator.read_text()
-        if set(re.findall(r'\bMARKETING_VERSION\s*=\s*([^;\s]+)\s*;', generated)) != set(versions) or set(re.findall(r'\bCURRENT_PROJECT_VERSION\s*=\s*([^;\s]+)\s*;', generated)) != set(builds):
-            raise ValueError('Project generator would reset the release version')
     return {'version': versions[0], 'build': builds[0]}
 
 
