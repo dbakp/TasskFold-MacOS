@@ -266,7 +266,7 @@ struct TodayHeader: View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
             if showRing { ringView }
             Text(ring.figure + " " + (ring.capacity.map { $0 + " planned" } ?? "planned"))
-                .font(.title3.weight(.semibold).width(.expanded)).foregroundStyle(DS.Palette.textPrimary)
+                .font(.title3.weight(.semibold)).foregroundStyle(DS.Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Text(dateText).font(DS.Font.dateLine).foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
@@ -357,11 +357,11 @@ struct ProjectWeekHeader: View {
         VStack(alignment: .leading, spacing: 4) {
             if textSize.isAccessibilitySize {
                 if showRing { TodayRingView(ring: week.ring, hue: hue, size: ringSize) }
-                figure.font(.headline.width(.expanded).monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+                figure.font(.headline.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
             } else {
                 HStack(alignment: .center, spacing: 10) {
                     if showRing { TodayRingView(ring: week.ring, hue: hue, size: ringSize) }
-                    figure.font(.headline.width(.expanded).monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+                    figure.font(.headline.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
                 }
             }
             if let line = week.shareLine { Text(line).font(.footnote).foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true) }
@@ -423,7 +423,7 @@ struct WeekRingsCard: View {
         .accessibilityIdentifier("weekRings")
     }
     private var figure: some View {
-        Text(summary.figure).font(.title3.weight(.semibold).width(.expanded).monospacedDigit()).foregroundStyle(DS.Palette.textPrimary).lineLimit(1).fixedSize()
+        Text(summary.figure).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(DS.Palette.textPrimary).lineLimit(1).fixedSize()
     }
     private var rest: some View {
         Text(summary.rest).font(.subheadline).foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
