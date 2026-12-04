@@ -181,6 +181,8 @@ final class TaskfoldMacUITests: XCTestCase {
         let name = "Quit retains estimate change"
         input.typeText(name + " ~25m")
         app.buttons["quickAddSubmit"].click()
+        // The new task is selected, not opened; Return opens its details popover.
+        XCTAssertTrue(app.textNamed(name).waitForExistence(timeout: 5)); openDetails(app)
         XCTAssertTrue(app.descendants(matching: .any)["taskDuration"].waitForExistence(timeout: 5))
         openChip(app, "taskDuration"); app.buttons["taskRemoveEstimate"].click()
         app.typeKey("q", modifierFlags: .command)
@@ -1011,12 +1013,13 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(app.buttons["decline-deadline_date"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["decline-duration_minutes"].exists)
         app.typeKey(.return, modifierFlags: [])
-        let created = app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@", "Planning capture")).firstMatch
-        XCTAssertTrue(created.waitForExistence(timeout: 5)); created.click()
+        // The Today header's plan line also starts with the title; the task row reads "<title>, due <date>".
+        let created = app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@ OR label BEGINSWITH %@", "Planning capture, due", "Planning capture, due")).firstMatch
+        XCTAssertTrue(created.waitForExistence(timeout: 5)); created.doubleClick()  // a click only selects; double-click opens the details popover
         XCTAssertTrue(app.descendants(matching: .any)["taskDeadline"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["taskDuration"].exists)
         app.terminate(); app.launchArguments = ["--uitesting"]; app.launch()
-        XCTAssertTrue(created.waitForExistence(timeout: 5)); created.click()
+        XCTAssertTrue(created.waitForExistence(timeout: 5)); created.doubleClick()  // a click only selects; double-click opens the details popover
         XCTAssertTrue(app.descendants(matching: .any)["taskDeadline"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["taskDuration"].exists)
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Deadline and estimate inspector"; shot.lifetime = .keepAlways; add(shot)
@@ -1175,13 +1178,19 @@ final class TaskfoldMacUITests: XCTestCase {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--conflict-fixture"] + (legacyEmpty ? ["--legacy-null-collection-fixture"] : []); app.launch()
         XCTAssertTrue(app.staticTexts["title-conflict-task"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.links["reviewSyncConflict"].exists)
-        app.staticTexts["title-conflict-task"].click()
+        app.staticTexts["title-conflict-task"].doubleClick()  // a click only selects; double-click opens the details popover
         XCTAssertTrue(app.textNamed("My revised comment").waitForExistence(timeout: 5))
         XCTAssertTrue(app.textNamed("Independent teammate comment").exists)
-        if legacyEmpty { XCTAssertTrue(app.textNamed("Shared revised comment").exists) }
+        if legacyEmpty {
+            // The popover shows the latest two comments; the merged thread has three, so "Show all 3" lists the remote one too.
+            let showAll = app.buttons["showAllComments"].firstMatch
+            XCTAssertTrue(showAll.waitForExistence(timeout: 5), "Three comments: the popover offers Show all")
+            showAll.click()
+            XCTAssertTrue(app.textNamed("Shared revised comment").waitForExistence(timeout: 5), "The remote comment survives the merge")
+        }
         app.terminate(); app.launchArguments = ["--uitesting"]; app.launch()
         XCTAssertTrue(app.staticTexts["title-conflict-task"].waitForExistence(timeout: 10))
-        app.staticTexts["title-conflict-task"].click()
+        app.staticTexts["title-conflict-task"].doubleClick()  // a click only selects; double-click opens the details popover
         XCTAssertTrue(app.textNamed("My revised comment").waitForExistence(timeout: 5))
         XCTAssertTrue(app.textNamed("Independent teammate comment").exists)
         XCTAssertFalse(app.links["reviewSyncConflict"].exists)
@@ -1384,7 +1393,7 @@ final class TaskfoldMacUITests: XCTestCase {
     @MainActor func testAddSubtaskFromInspectorDoesNotRenameTask() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture"]; app.launch(); defer { app.terminate() }
         let row = app.staticTexts["title-drag-fixture-1"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.click()
+        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.doubleClick()  // a click only selects; double-click opens the details popover
         let title = app.descendants(matching: .any)["taskTitle"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5)); title.click()
         // macOS 27 reports the inspector's identifier on the Add menu button, so find it by its title.
@@ -1635,9 +1644,13 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         // Row actions live in the context menu (design review mac-r1 removed the hover buttons).
         row.rightClick()
-        let reschedule = app.menuItems["Reschedule"].firstMatch
+        // The Task menu in the menu bar has its own Reschedule, so take the one in the row's context menu (the menu that offers "Edit “…”").
+        let contextMenu = app.menus.containing(NSPredicate(format: "elementType == %d AND title BEGINSWITH %@", XCUIElement.ElementType.menuItem.rawValue, "Edit “")).firstMatch
+        XCTAssertTrue(contextMenu.waitForExistence(timeout: 5), "The row's context menu opens")
+        let reschedule = contextMenu.menuItems["Reschedule"].firstMatch
         XCTAssertTrue(reschedule.waitForExistence(timeout: 5)); reschedule.hover()
-        app.menuItems["Tomorrow"].firstMatch.click()
+        let tomorrow = reschedule.menuItems["Tomorrow"].firstMatch
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 5)); tomorrow.click()
         XCTAssertTrue(waitForDisappearance(row, timeout: 5))
         app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -1684,7 +1697,9 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertFalse(input.exists)
         app.typeKey("n", modifierFlags: .command)
         XCTAssertTrue(input.waitForExistence(timeout: 5))
-        XCTAssertEqual(input.placeholderValue, "Add a task to Navigation Studio")
+        // The placeholder is one teaching line now; the destination lives in the footer's button.
+        XCTAssertEqual(input.placeholderValue, "New task — try “Call Sam tomorrow 3pm p1”")
+        XCTAssertTrue(app.eventuallyLabel(app.buttons["quickDestination"], "Destination, Navigation Studio"), "The new task goes to the project the Finder opened: \(app.buttons["quickDestination"].label)")
     }
 
     @MainActor func testListScrollRestoresAcrossCalendarAndAfterDeletion() throws {
@@ -1725,11 +1740,16 @@ final class TaskfoldMacUITests: XCTestCase {
         app.typeKey("f", modifierFlags: .command)
         let finder = app.textFields["commandBarField"]
         XCTAssertTrue(finder.waitForExistence(timeout: 5)); finder.typeText("Navigation task 00")
+        // Equal matches keep the store's order (priority first), so name the second result by what the list shows rather than by its number.
+        let results = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'finder-task-'"))
+        XCTAssertTrue(results.element(boundBy: 1).waitForExistence(timeout: 5))
+        let second = results.element(boundBy: 1).label
+        XCTAssertNotEqual(second, results.element(boundBy: 0).label)
         app.typeKey(.downArrow, modifierFlags: [])
         app.typeKey(.return, modifierFlags: [])
         let title = app.descendants(matching: .any)["taskTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        XCTAssertEqual(title.value as? String, "Navigation task 001")
+        XCTAssertEqual(title.value as? String, second, "Down then Return opens the second result")
         app.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(finder.waitForExistence(timeout: 5)); finder.typeText("New Project")
         app.typeKey(.return, modifierFlags: [])
@@ -1793,7 +1813,7 @@ final class TaskfoldMacUITests: XCTestCase {
         }
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture"]; app.launch()
         let row = app.staticTexts["title-drag-fixture-1"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.click()
+        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.doubleClick()  // a click only selects; double-click opens the details popover
         let editor = app.textViews["commentEditor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         let form = app.scrollViews.containing(.textView, identifier: "commentEditor").firstMatch
@@ -1809,7 +1829,7 @@ final class TaskfoldMacUITests: XCTestCase {
         app.typeKey("v", modifierFlags: .command)
         XCTAssertEqual(editor.value as? String, "Keep this text and more")
         app.terminate(); app.launchArguments = ["--uitesting"]; app.launch()
-        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.click()
+        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.doubleClick()
         XCTAssertTrue(app.buttons["commentImageAttachment"].waitForExistence(timeout: 5), "Image-only comment should be saved without submitting the text draft")
     }
 

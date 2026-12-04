@@ -147,7 +147,10 @@ struct TaskCapturePanel: View {
             }
         }
         .onAppear {
-            workspaceBinding = WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration); focused = true; placeNames = LocationPlaceRequest.knownNames(in: store.rows("tasks"))
+            workspaceBinding = WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration); focused = true
+            // Opened from the toolbar's New Task button the first responder is that button, and the focus set above is lost; set it again once the field is in the window.
+            DispatchQueue.main.async { focused = true }
+            placeNames = LocationPlaceRequest.knownNames(in: store.rows("tasks"))
             if !workspace.quickAddPrefilled, QuickAddDraftNotice.isRestored(openingText: field) { restoredDraft = field }
             workspace.quickAddPrefilled = false
             installSelectAll()
