@@ -48,10 +48,23 @@ struct RootView: View {
             Button("Bring them over") { store.acceptLocalTransfer() }.keyboardShortcut(.defaultAction)
             Button("Keep them separate", role: .cancel) { store.declineLocalTransfer() }
         } message: { Text("Bring \(store.localTransferOffer?.summary ?? "your tasks") from this Mac into your account? Starter tasks are left out.") }
-        .onAppear { workspace.reduceMotion = reduceMotion; workspace.undoManager = undoManager; workspace.workspaceChanged(account: store.userID, generation: store.workspaceGeneration); seed() }
+        .onAppear { workspace.reduceMotion = reduceMotion; workspace.undoManager = undoManager; workspace.workspaceChanged(account: store.userID, generation: store.workspaceGeneration); seed(); workspace.observeDayRing() }
         .onChange(of: store.userID) { _, _ in workspace.workspaceChanged(account: store.userID, generation: store.workspaceGeneration) }
         .onChange(of: store.signedIn) { _, signedIn in if !signedIn { workspace.clearNavigationMemory() } }
         .onChange(of: reduceMotion) { _, value in workspace.reduceMotion = value }
+        #if DEBUG
+        // Counters for the UI tests, present on every screen: how often the ring closed, how often its cue sounded, and how many of
+        // today's tasks the store (not a lingering row) says are done.
+        .overlay(alignment: .bottomTrailing) {
+            let ring = DayPlan.todayRing(store.tasks, events: [], on: Date(), hours: store.workingHours, calendar: .current)
+            Color.clear.frame(width: 1, height: 1).accessibilityElement()
+                .accessibilityIdentifier("craftCounters")
+                .accessibilityLabel("close=\(workspace.ringCloseCount) sound=\(CompletionSound.ringPlays) done=\(ring.doneCount) of=\(ring.taskCount)")
+        }
+        #endif
+        // Phase 11.15: the ring closes from any way of completing a task. One observer, no per-path trigger.
+        .onChange(of: store.taskRevision) { _, _ in workspace.observeDayRing() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in workspace.forgetObservedRing(); workspace.observeDayRing() }
         .onChange(of: undoManager) { _, value in workspace.undoManager = value }
         .environment(\.startInboxReview, startInboxReview)
         .environment(\.openPinnedNotes, { pinnedNote = PinnedNoteRequest(workspace: WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration)) })

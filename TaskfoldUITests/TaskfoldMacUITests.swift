@@ -6454,6 +6454,54 @@ extension TaskfoldMacUITests {
         XCTAssertTrue(waitForCraft(app, "close", 1)); XCTAssertEqual(craftCounters(app)["sound"], 1)
     }
 
+    /// The ring closes from every way of completing a task, not only the list's checkbox (the observer reads Today's ring).
+    /// (a) The task editor: the checkbox in the details popover. Sound on: one cue.
+    @MainActor func testCraftRingClosesFromTheTaskEditor() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=last", "-playCompletionSound", "YES"]; app.launch(); defer { app.terminate() }
+        let title = app.staticTexts["title-cr-plan"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15)); XCTAssertEqual(craftCounters(app)["close"], 0)
+        title.doubleClick()
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 10), "Double-click opens the details popover")
+        let complete = app.descendants(matching: .any)["taskComplete"].firstMatch
+        XCTAssertTrue(complete.waitForExistence(timeout: 10)); complete.click()
+        XCTAssertTrue(waitForCraft(app, "done", 5, timeout: 3), "\(craftCounters(app))")
+        XCTAssertTrue(waitForCraft(app, "close", 1), "The ring closed from the editor: \(craftCounters(app))")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(craftCounters(app)["close"], 1, "Never more than once a day"); XCTAssertEqual(craftCounters(app)["sound"], 1)
+    }
+
+    /// (b) Calendar's day planner, which completes through its own button. Sound off: closes, silent.
+    @MainActor func testCraftRingClosesFromTheCalendarPlanner() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=last", "--section=calendar", "--calendar-mode=day", "-playCompletionSound", "NO"]; app.launch(); defer { app.terminate() }
+        XCTAssertTrue(app.plannerScheduleMenu.waitForExistence(timeout: 15)); app.plannerMenuCommand("plannerShowAllDay")
+        let complete = app.buttons["plannerComplete-cr-plan"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 10)); XCTAssertEqual(craftCounters(app)["close"], 0); complete.click()
+        XCTAssertTrue(waitForCraft(app, "close", 1), "The ring closed from Calendar: \(craftCounters(app))")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(craftCounters(app)["close"], 1); XCTAssertEqual(craftCounters(app)["sound"], 0, "No cue with the setting off")
+    }
+
+    /// (c) Bulk select: select everything and complete it in one go (Space on the selection).
+    @MainActor func testCraftRingClosesFromBulkSelect() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=open", "-playCompletionSound", "YES"]; app.launch(); defer { app.terminate() }
+        let first = app.textNamed("Review the Q4 numbers")
+        XCTAssertTrue(first.waitForExistence(timeout: 15)); first.click(); app.typeKey("a", modifierFlags: .command)
+        app.typeKey(" ", modifierFlags: [])
+        XCTAssertTrue(waitForCraft(app, "done", 5, timeout: 3), "\(craftCounters(app))")
+        XCTAssertTrue(waitForCraft(app, "close", 1), "The ring closed from a bulk completion: \(craftCounters(app))")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(craftCounters(app)["close"], 1); XCTAssertEqual(craftCounters(app)["sound"], 1)
+    }
+
+    /// Opening the app on a day that was already done shows the closed ring and plays nothing.
+    @MainActor func testCraftRelaunchOnADoneDayDoesNotPlayTheClose() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=done", "-playCompletionSound", "YES"]; app.launch(); defer { app.terminate() }
+        let ring = app.descendants(matching: .any)["todayRing"].firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 15)); XCTAssertTrue(craftText(ring).contains("Day done"), craftText(ring))
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        XCTAssertEqual(craftCounters(app)["close"], 0); XCTAssertEqual(craftCounters(app)["sound"], 0)
+    }
+
     /// Completing a task that does not finish the day never closes the ring.
     @MainActor func testCraftRingDoesNotCloseWhileTasksRemain() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=open"]; app.launch(); defer { app.terminate() }

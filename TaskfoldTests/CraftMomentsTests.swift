@@ -57,6 +57,29 @@ final class CraftMomentsTests: XCTestCase {
         XCTAssertNil(CraftMoments.ringClose(isDone: true, today: "2026-12-03", lastClosedDay: "2026-12-03", soundEnabled: true), "another completion the same day does not replay it")
         XCTAssertNotNil(CraftMoments.ringClose(isDone: true, today: "2026-12-04", lastClosedDay: "2026-12-03", soundEnabled: true), "the next day it can close again")
     }
+    // MARK: Derived from state: no completion path involved
+
+    func testStateTransitionClosesTheRingWhateverCompletedTheTask() {
+        let before = ring([task("a", minutes: 60, done: true), task("b", minutes: 30)])
+        let after = ring([task("a", minutes: 60, done: true), task("b", minutes: 30, done: true)])
+        let close = CraftMoments.ringClose(previous: before, previousDay: "2026-12-03", current: after, today: "2026-12-03", lastClosedDay: nil, soundEnabled: true, appActive: true)
+        XCTAssertEqual(close, CraftMoments.RingClose(animate: true, sound: true, goalToastDelay: 2))
+        XCTAssertEqual(CraftMoments.ringClose(previous: before, previousDay: "2026-12-03", current: after, today: "2026-12-03", lastClosedDay: nil, soundEnabled: false, appActive: true)?.sound, false, "sound off: no cue")
+    }
+    func testOpeningTheAppOnADoneDayDoesNotPlayIt() {
+        let done = ring([task("a", minutes: 60, done: true)])
+        XCTAssertNil(CraftMoments.ringClose(previous: nil, previousDay: nil, current: done, today: "2026-12-03", lastClosedDay: nil, soundEnabled: true, appActive: true), "no baseline yet")
+        XCTAssertNil(CraftMoments.ringClose(previous: ring([]), previousDay: "2026-12-03", current: done, today: "2026-12-03", lastClosedDay: nil, soundEnabled: true, appActive: true), "an empty day that fills on load is not a close")
+        XCTAssertNil(CraftMoments.ringClose(previous: ring([task("a", minutes: 60)]), previousDay: "2026-12-02", current: done, today: "2026-12-03", lastClosedDay: nil, soundEnabled: true, appActive: true), "a baseline from yesterday does not count")
+    }
+    func testStateTransitionPlaysOnlyWhileActiveAndOncePerDay() {
+        let before = ring([task("a", minutes: 60)]), after = ring([task("a", minutes: 60, done: true)])
+        XCTAssertNil(CraftMoments.ringClose(previous: before, previousDay: "2026-12-03", current: after, today: "2026-12-03", lastClosedDay: nil, soundEnabled: true, appActive: false))
+        XCTAssertNil(CraftMoments.ringClose(previous: before, previousDay: "2026-12-03", current: after, today: "2026-12-03", lastClosedDay: "2026-12-03", soundEnabled: true, appActive: true))
+        XCTAssertNil(CraftMoments.ringClose(previous: after, previousDay: "2026-12-03", current: after, today: "2026-12-03", lastClosedDay: nil, soundEnabled: true, appActive: true), "staying done is not a transition")
+        XCTAssertNil(CraftMoments.ringClose(previous: before, previousDay: "2026-12-03", current: before, today: "2026-12-03", lastClosedDay: nil, soundEnabled: true, appActive: true))
+    }
+
     func testNothingClosesWhileTasksAreOpen() {
         XCTAssertNil(CraftMoments.ringClose(isDone: false, today: "2026-12-03", lastClosedDay: nil, soundEnabled: true))
         XCTAssertNil(CraftMoments.ringClose(isDone: true, today: "", lastClosedDay: nil, soundEnabled: true))

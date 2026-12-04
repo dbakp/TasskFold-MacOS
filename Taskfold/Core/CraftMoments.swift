@@ -69,6 +69,18 @@ enum CraftMoments {
         return RingClose(sound: soundEnabled)
     }
 
+    /// The one trigger, independent of how the task was completed (list, editor, Calendar, Plan your day, bulk select, keyboard,
+    /// widget, Siri, agent): the ring closes when Today's ring goes from "tasks planned, not all done" to `dayDone` while the app is
+    /// active, and has not closed yet today. `previous` is the ring last seen on `previousDay`; with no baseline for today (first look
+    /// after launch, a new day, becoming active, an empty day that fills up on load) nothing plays, so opening the app on a day that
+    /// was already done shows the closed ring statically. Completions made while Today is off screen count at the moment they happen:
+    /// the cue sounds then, and Today shows the closed ring when it next appears.
+    static func ringClose(previous: TodayRing?, previousDay: String?, current: TodayRing, today: String, lastClosedDay: String?,
+                          soundEnabled: Bool, appActive: Bool) -> RingClose? {
+        guard appActive, let previous, previousDay == today, previous.taskCount > 0, dayDone(previous) == nil else { return nil }
+        return ringClose(isDone: dayDone(current) != nil, today: today, lastClosedDay: lastClosedDay, soundEnabled: soundEnabled)
+    }
+
     /// How the ring closes. `usesMovement` is false with Reduce Motion: the ring cross-fades to its final form and nothing moves.
     struct RingClosePlan: Equatable, Sendable {
         var usesMovement: Bool
