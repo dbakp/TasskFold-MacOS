@@ -55,6 +55,15 @@ struct TodayHero: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
         .onDrop(of: [.taskfoldTask], delegate: RingDropDelegate(workspace: workspace))
+        #if DEBUG
+        // Counters for the UI tests: how often the ring closed, how often its cue sounded, and how many of today's tasks the store (not the
+        // lingering row) says are done.
+        .overlay(alignment: .bottomTrailing) {
+            Color.clear.frame(width: 1, height: 1).accessibilityElement()
+                .accessibilityIdentifier("craftCounters")
+                .accessibilityLabel("close=\(workspace.ringCloseCount) sound=\(CompletionSound.ringPlays) done=\(ring.doneCount) of=\(ring.taskCount)")
+        }
+        #endif
         .overlay(alignment: .topLeading) { if let preview { tooltip(preview) } }
         .onChange(of: workspace.drag.active) { _, active in if !active { workspace.ringDrop = nil } }
         #if DEBUG
@@ -72,10 +81,14 @@ struct TodayHero: View {
 
     // MARK: Pieces
 
+    /// Phase 11.15: every task planned for today is done and the last row has landed. The ring is closed and the lines say so.
+    private var dayDone: CraftMoments.DayDone? { workspace.lingering.isEmpty ? CraftMoments.dayDone(ring) : nil }
+
     private func ringView(_ preview: RingDropPreview?) -> some View {
         let shown = preview?.ring ?? ring
         return TodayRingView(ring: shown, hue: hue, pending: pending, flight: preview == nil ? flight : nil, showsOverflow: true,
-                             focusID: preview == nil ? flight.hoveredID : nil, ghostID: preview?.ghostID, freshID: workspace.justPlanned)
+                             focusID: preview == nil ? flight.hoveredID : nil, ghostID: preview?.ghostID, freshID: workspace.justPlanned,
+                             closed: preview == nil && dayDone != nil, closePlayback: workspace.ringClosing)
             .scaleEffect(preview != nil ? DS.Size.ringDropScale : 1)
             .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.25), value: preview != nil)
             .accessibilityElement(children: .ignore)
@@ -106,7 +119,19 @@ struct TodayHero: View {
     @ViewBuilder private func leading(hero: DayHeroFigure, fix: [Record], previewing: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             titleBlock
-            if hero.isEmpty && !previewing {
+            if let done = dayDone, !previewing {
+                VStack(alignment: .leading, spacing: 1) {
+                    (Text(done.lead).font(DS.Font.heroFigure).foregroundStyle(DS.Palette.textPrimary)
+                     + Text(done.rest).font(DS.Font.heroFigureRest).foregroundStyle(DS.Palette.textSecondary))
+                        .lineLimit(1).fixedSize()
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(done.spoken + ". " + ring.accessibilityLabel(for: "Today", reportsOver: true))
+                        .accessibilityIdentifier("todayRing")
+                    Text(CraftMoments.tomorrowLine(store.tasks, now: Date())).font(DS.Font.heroMeta).foregroundStyle(DS.Palette.textSecondary).lineLimit(1).fixedSize()
+                        .accessibilityIdentifier("todayRingDetail")
+                }
+                .transition(.opacity)
+            } else if hero.isEmpty && !previewing {
                 teachLine(alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 1) {

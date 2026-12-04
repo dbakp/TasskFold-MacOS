@@ -6399,3 +6399,111 @@ extension TaskfoldMacUITests {
         XCTAssertNotEqual(app.windows.firstMatch.title, "Weekly Review", "Closing restores the view's title")
     }
 }
+
+// MARK: Craft moments (Phase 11.15). `--craft-fixture=last` leaves one open task today (45m) so completing it closes the ring.
+extension TaskfoldMacUITests {
+    private func craftText(_ element: XCUIElement) -> String { [element.label, (element.value as? String) ?? ""].filter { !$0.isEmpty }.joined(separator: " ") }
+    private func craftCounters(_ app: XCUIApplication) -> [String: Int] {
+        let element = app.descendants(matching: .any)["craftCounters"].firstMatch
+        let text = element.exists ? ((element.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? element.label) : ""
+        var result: [String: Int] = [:]
+        for pair in text.split(separator: " ") { let parts = pair.split(separator: "="); if parts.count == 2, let n = Int(parts[1]) { result[String(parts[0])] = n } }
+        return result
+    }
+    private func waitForCraft(_ app: XCUIApplication, _ key: String, _ value: Int, timeout: TimeInterval = 8) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end { if craftCounters(app)[key] == value { return true }; RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        return craftCounters(app)[key] == value
+    }
+
+    /// Acceptance 1 and 3: the last task closes the ring once, the store is already done at the click, and "Day done" appears with tomorrow's line.
+    @MainActor func testCraftRingClosesOnceWhenLastTaskIsDone() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=last"]; app.launch(); defer { app.terminate() }
+        let complete = app.buttons["Complete Plan something worth looking forward to"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 15))
+        XCTAssertEqual(craftCounters(app)["close"], 0); XCTAssertEqual(craftCounters(app)["done"], 4); XCTAssertEqual(craftCounters(app)["of"], 5)
+        complete.click()
+        // The data write happens at the click, not after the linger or the animation.
+        XCTAssertTrue(waitForCraft(app, "done", 5, timeout: 1), "The completion is saved at the click: \(craftCounters(app))")
+        XCTAssertTrue(waitForCraft(app, "close", 1), "The ring closed: \(craftCounters(app))")
+        let ring = app.descendants(matching: .any)["todayRing"].firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 5))
+        let said = craftText(ring)
+        XCTAssertTrue(said.contains("Day done"), "Hero says Day done: \(said)")
+        let tomorrow = app.descendants(matching: .any)["todayRingDetail"].firstMatch
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 5)); XCTAssertTrue(craftText(tomorrow).hasPrefix("Tomorrow:"), "Tomorrow's line: \(craftText(tomorrow))")
+        // Reopen and complete again the same day: it never replays.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertEqual(craftCounters(app)["close"], 1)
+    }
+
+    /// Acceptance 4: with "Play sound on completion" off the ring closes silently.
+    @MainActor func testCraftRingCloseIsSilentWithSoundOff() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=last", "-playCompletionSound", "NO"]; app.launch(); defer { app.terminate() }
+        let complete = app.buttons["Complete Plan something worth looking forward to"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 15)); complete.click()
+        XCTAssertTrue(waitForCraft(app, "close", 1), "The ring still closes: \(craftCounters(app))")
+        XCTAssertEqual(craftCounters(app)["sound"], 0, "No cue with the setting off")
+    }
+
+    /// With the setting on (default) the two-note cue sounds once.
+    @MainActor func testCraftRingCloseSoundsOnceWithSoundOn() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=last", "-playCompletionSound", "YES"]; app.launch(); defer { app.terminate() }
+        let complete = app.buttons["Complete Plan something worth looking forward to"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 15)); complete.click()
+        XCTAssertTrue(waitForCraft(app, "close", 1)); XCTAssertEqual(craftCounters(app)["sound"], 1)
+    }
+
+    /// Completing a task that does not finish the day never closes the ring.
+    @MainActor func testCraftRingDoesNotCloseWhileTasksRemain() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=open"]; app.launch(); defer { app.terminate() }
+        let complete = app.buttons["Complete Call the plumber"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 15)); complete.click()
+        XCTAssertTrue(waitForCraft(app, "done", 1), "\(craftCounters(app))")
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertEqual(craftCounters(app)["close"], 0)
+    }
+
+    /// The fold: the completed row stays for its linger, then leaves the list.
+    @MainActor func testCraftFoldedRowLeavesTheList() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--craft-fixture=fold"]; app.launch(); defer { app.terminate() }
+        let complete = app.buttons["Complete Call the plumber"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 15)); complete.click()
+        XCTAssertTrue(waitForCraft(app, "done", 1))
+        XCTAssertTrue(waitForDisappearance(complete, timeout: 5), "The row folds away after the linger")
+        XCTAssertTrue(app.buttons["Complete Renew the parking permit"].exists, "The rows below stay")
+    }
+
+    /// Acceptance 5: an empty Today says "A clear day."; the Inbox sentence and the capsules appear only when the Inbox / Someday hold something.
+    @MainActor func testCraftEmptyTodayOffersInboxOnlyWhenItHoldsTasks() throws {
+        let bare = XCUIApplication(); bare.launchArguments = ["--uitesting", "--craft-fixture=empty"]; bare.launch()
+        XCTAssertTrue(bare.descendants(matching: .any)["emptyTitle"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(craftText(bare.descendants(matching: .any)["emptyTitle"].firstMatch).contains("A clear day."))
+        XCTAssertEqual(craftText(bare.descendants(matching: .any)["emptyLine"].firstMatch), "Nothing is due.")
+                XCTAssertFalse(bare.buttons["emptyOpenInbox"].exists); XCTAssertFalse(bare.buttons["emptyPickSomeday"].exists)
+        bare.terminate()
+        let full = XCUIApplication(); full.launchArguments = ["--uitesting", "--craft-fixture=empty-inbox"]; full.launch(); defer { full.terminate() }
+        XCTAssertTrue(full.descendants(matching: .any)["emptyTitle"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(craftText(full.descendants(matching: .any)["emptyLine"].firstMatch).contains("2 tasks in Inbox are waiting for a day."))
+        XCTAssertTrue(full.buttons["emptyOpenInbox"].exists); XCTAssertTrue(full.buttons["emptyPickSomeday"].exists)
+        full.buttons["emptyOpenInbox"].click()
+        XCTAssertTrue(full.staticTexts["Read that article about slow productivity"].waitForExistence(timeout: 5), "Open Inbox goes to the Inbox")
+    }
+
+    /// The leftover: Schedule my day offers "Also place This Evening tasks", off by default; switching it on places the held evening tasks after working hours.
+    @MainActor func testScheduleMyDayAlsoPlacesEveningTasksWhenChosen() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--schedule-fixture", "--schedule-evening"]; app.launch(); defer { app.terminate() }
+        XCTAssertTrue(app.descendants(matching: .any)["scheduleProposalHeader"].firstMatch.waitForExistence(timeout: 15))
+        let option = app.descendants(matching: .any)["scheduleIncludeEvening"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5), "The option shows when evening tasks are held")
+        XCTAssertTrue(scheduleHeadline(app).hasPrefix("Proposed: 3 blocks"), "Off: unchanged, \(scheduleHeadline(app))")
+        option.click()
+        let end = Date().addingTimeInterval(8)
+        while Date() < end, !scheduleHeadline(app).hasPrefix("Proposed: 5 blocks") { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        XCTAssertTrue(scheduleHeadline(app).hasPrefix("Proposed: 5 blocks"), "On: two evening blocks join, after 17:30, \(scheduleHeadline(app))")
+        option.click()
+        let back = Date().addingTimeInterval(8)
+        while Date() < back, !scheduleHeadline(app).hasPrefix("Proposed: 3 blocks") { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        XCTAssertTrue(scheduleHeadline(app).hasPrefix("Proposed: 3 blocks"), "Off again, \(scheduleHeadline(app))")
+    }
+}

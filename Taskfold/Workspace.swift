@@ -274,6 +274,18 @@ final class Workspace {
     @ObservationIgnored private var lingerTimers: [String: Task<Void, Never>] = [:]
     static let lingerDuration = 0.5 // crease plus flight to the ring segment (round 3)
     static let lingerReducedDuration = 0.15
+    // Craft moments (Phase 11.15). See Views/CraftMomentsViews.swift for the behaviour; the state lives here so the list and header observe it.
+    /// Rows in the last part of their exit: they fold up along their top edge (or fade with Reduce Motion) and leave when it ends.
+    var folding = Set<String>()
+    /// Rows the AppKit list will fold up after the linger (a row that flies to its ring segment, or any other list, does not register).
+    @ObservationIgnored var foldRows = Set<String>()
+    /// Set when the ring closes; the Today ring plays its close once for each value.
+    var ringClosing: UUID?
+    /// How many times the ring close has played this launch (read by the UI tests).
+    var ringCloseCount = 0
+    /// The close that waits for the last linger to end, and the daily-goal toast that waits behind it.
+    @ObservationIgnored var pendingRingClose: CraftMoments.RingClose?
+    @ObservationIgnored var pendingGoalToast: (() -> Void)?
     var calendarDay = Calendar.current.startOfDay(for: Date())
     var calendarMode: CalendarMode { didSet { UserDefaults.standard.set(calendarMode.rawValue, forKey: "calendarMode") } }
     @ObservationIgnored weak var undoManager: UndoManager?
@@ -443,21 +455,36 @@ final class Workspace {
         completing.insert(before.id)
         let id = before.id
         lingerTimers[id] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds((self?.reduceMotion == true ? Self.lingerReducedDuration : Self.lingerDuration) * FoldMotion.slowFactor))
+            // A row the AppKit list folds up keeps its completed look for 450 ms, then folds (260 ms; a 150 ms fade with Reduce Motion).
+            // Any other row (flying to its ring segment, a SwiftUI list) leaves after the older 500 ms.
+            let slow = FoldMotion.slowFactor
+            let reduced = self?.reduceMotion == true
+            let linger = reduced ? Self.lingerReducedDuration : CraftMoments.lingerDuration
+            try? await Task.sleep(for: .seconds(linger * slow))
             guard !Task.isCancelled, let self else { return }
+            if self.foldRows.contains(id) {
+                self.folding.insert(id)
+                try? await Task.sleep(for: .seconds(CraftMoments.foldPlan(reduceMotion: reduced).duration * slow))
+            } else if !reduced {
+                try? await Task.sleep(for: .seconds((Self.lingerDuration - linger) * slow))
+            }
+            guard !Task.isCancelled else { return }
             self.endLinger(id, animated: true)
         }
     }
     /// Undo and redo restore every pending row to its true state at once.
     func dropAllLingering() {
         for task in lingerTimers.values { task.cancel() }
-        lingerTimers.removeAll(); lingering.removeAll(); completing.removeAll()
+        lingerTimers.removeAll(); lingering.removeAll(); completing.removeAll(); folding.removeAll(); foldRows.removeAll()
+        pendingRingClose = nil; pendingGoalToast = nil
     }
     private func endLinger(_ id: String, animated: Bool) {
         lingerTimers[id]?.cancel(); lingerTimers[id] = nil
+        folding.remove(id); foldRows.remove(id)
         if animated {
             withAnimation(layout) { lingering[id] = nil; completing.remove(id) }
         } else { lingering[id] = nil; completing.remove(id) }
+        if lingering.isEmpty { fireRingClose() }
     }
     /// A second click inside the window reopens the row instantly through the undo stack.
     private func cancelLingerByUndo(_ id: String) -> Bool {
@@ -483,7 +510,7 @@ final class Workspace {
     /// Celebrates the completion that reaches today's target, once per day, and Momentum milestones (a 7, 30, 100 or 365-day
     /// streak, or a new level). Counts the user's root tasks completed today in the goals' time zone; nothing shows when goals
     /// are off, on a rest day with no milestone, on vacation, or unavailable. At most one celebration per completion.
-    private func celebrateDailyGoalIfReached() {
+    func celebrateDailyGoalIfReached() {
         guard store.insightsAvailable, let goals = store.productivityGoals, goals.dailyTarget > 0 else { return }
         let now = Date()
         guard goals.vacationStatus(now: now) == .off else { return }
@@ -503,12 +530,15 @@ final class Workspace {
         let summary = Momentum.summary(account: store.userID, activity: store.rows(TaskActivity.table), epoch: store.rows(TaskActivity.epochTable),
                                        goals: goals, children: store.childActivityHistory, now: now)
         let milestone = MomentumCelebration.milestone(summary: summary, goals: goals, todayCount: summary.week.last?.count ?? 0, account: store.userID, now: now)
+        // If this completion also closes the ring, the ring has the moment: the toast waits behind it (`fireRingClose`).
+        let show: () -> Void
         switch (reached, milestone) {
-        case let (goal?, milestone?): Feedback.celebrate(); confirm("Daily goal reached", celebration: goal + " · " + milestone.short)
-        case let (goal?, nil): Feedback.celebrate(); confirm("Daily goal reached", celebration: goal)
-        case let (nil, milestone?): Feedback.celebrate(); confirm(milestone.title, celebration: milestone.detail)
-        case (nil, nil): break
+        case let (goal?, milestone?): show = { [self] in Feedback.celebrate(); confirm("Daily goal reached", celebration: goal + " · " + milestone.short) }
+        case let (goal?, nil): show = { [self] in Feedback.celebrate(); confirm("Daily goal reached", celebration: goal) }
+        case let (nil, milestone?): show = { [self] in Feedback.celebrate(); confirm(milestone.title, celebration: milestone.detail) }
+        case (nil, nil): return
         }
+        if pendingRingClose != nil { pendingGoalToast = show } else { show() }
     }
     func undoFromConfirmation(_ request: EditHistoryRequest, confirmationID: UUID) {
         guard confirmation?.id == confirmationID, store.canApplyHistory(request), let manager = undoManager, manager.canUndo else { return }
@@ -548,17 +578,19 @@ final class Workspace {
             run(task.completed ? "Reopen Task" : "Complete Task") { withAnimation(layout) { saved = store.toggleNativeTask(task) } }
             guard saved else { return }
             completing.remove(task.id)
-            if !task.completed { Feedback.complete(); beginLinger(task) }
+            let close = task.completed ? nil : ringCloseDecision(afterCompleting: task)
+            if !task.completed { Feedback.complete(sound: close == nil); beginLinger(task) }
             confirm(task.completed ? "Reopened “\(task.title)”" : "Completed “\(task.title)”")
-            if !task.completed { celebrateDailyGoalIfReached() }
+            if !task.completed { finishCompletion(close) }
             return
         }
         if hierarchyPresentation {
             let now = Date()
             guard runSelection([task], name: task.completed ? "Reopen Task" : "Complete Task", action: { _ in .completion(!task.completed, now) }) else { return }
-            if !task.completed { Feedback.complete(); beginLinger(task) }
+            let close = task.completed ? nil : ringCloseDecision(afterCompleting: task)
+            if !task.completed { Feedback.complete(sound: close == nil); beginLinger(task) }
             confirm(task.completed ? "Reopened “\(task.title)”" : "Completed “\(task.title)”")
-            if !task.completed { celebrateDailyGoalIfReached() }
+            if !task.completed { finishCompletion(close) }
             return
         }
         completing.remove(task.id)
@@ -567,7 +599,10 @@ final class Workspace {
             withAnimation(layout) { saved = store.commit(store.toggleChanges(task)) }
         }
         guard saved else { return }
-        if !task.completed { Feedback.complete(); beginLinger(task); confirm("Completed “\(task.title)”"); celebrateDailyGoalIfReached() }
+        if !task.completed {
+            let close = ringCloseDecision(afterCompleting: task)
+            Feedback.complete(sound: close == nil); beginLinger(task); confirm("Completed “\(task.title)”"); finishCompletion(close)
+        }
     }
     func toggle(_ ids: Set<String>) {
         guard ids.allSatisfy({ id in taskRecord(id).map(TaskKind.mayComplete) == true }) else {

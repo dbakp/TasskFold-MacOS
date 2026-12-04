@@ -559,6 +559,9 @@ struct RootView: View {
         }
         if arguments.contains("--uitesting") && DayRingFixture.frame != nil { store.startLocal(persist: false); DayRingFixture.apply(store: store, workspace: workspace) }
         if arguments.contains("--uitesting") && BriefingFixture.enabled { store.startLocal(persist: false); BriefingFixture.apply(store: store, workspace: workspace) }
+        #if DEBUG
+        if arguments.contains("--uitesting") && CraftFixture.enabled { store.startLocal(persist: false); CraftFixture.apply(store: store, workspace: workspace) }
+        #endif
         if arguments.contains("--uitesting") && arguments.contains("--workflow-diagnostics") { try? store.persist() }
         if arguments.contains("--uitesting") && arguments.contains("--quick-entry-fixture") {
             store.startLocal(persist: false); store.snapshot = Snapshot.quickEntryFixture(user: store.userID); workspace.section = .inbox
@@ -828,6 +831,8 @@ struct RootView: View {
             DayRingFixture.apply(store: store, workspace: workspace)
             // Day-at-a-glance captures: --briefing-fixture=morning|amber|noestimates|nocalendar|dismissed|planned|quiet|wrapup (see BriefingFixture).
             BriefingFixture.apply(store: store, workspace: workspace)
+            // Craft-moment captures: --craft-fixture=last|done|fold|open (see CraftFixture).
+            CraftFixture.apply(store: store, workspace: workspace)
             // On-device AI captures: --ai-fixture seeds seven overdue tasks and two for today, keyed to today's date.
             if AIFixture.enabled { store.snapshot.tables["tasks"] = AIFixture.tasks(user: store.userID, today: store.calendarContext.today) }
             // Momentum captures: --momentum-fixture=streak|vacation|milestone adds a recorded history and goals.
@@ -843,6 +848,19 @@ struct RootView: View {
             // Empty-state captures: --empty-fixture removes every task; =done leaves only one finished today.
             if let value = option("empty-fixture") ?? (arguments.contains("--empty-fixture") ? "" : nil) {
                 store.snapshot.tables["tasks"] = []
+                // =inbox leaves two undated tasks in the Inbox, =inbox,someday adds two on the Someday shelf: the empty Today's lines.
+                if value.contains("inbox") {
+                    store.snapshot.tables["tasks"] = ["Read that article about slow productivity", "Reply to Maya about the weekend"].map { title in
+                        var task = Record.task(user: "preview"); task["title"] = .string(title); return task
+                    }
+                }
+                if value.contains("someday") {
+                    let shelf = ["Learn to play the cello", "Build a bookshelf for the hallway"].map { title -> Record in
+                        var task = Record.task(user: store.userID); task["title"] = .string(title); return task
+                    }
+                    store.snapshot.tables["tasks"] = (store.snapshot.tables["tasks"] ?? []) + shelf
+                    store.snapshot.tables["view_orders"] = [Record(["id": .string(Planning.somedayKey), "user_id": .string(store.userID), "ids": .array(shelf.map { .string($0.id) })])]
+                }
                 if value == "done" {
                     var task = Record.task(user: "preview", date: Date()); task["title"] = .string("Finished today"); task["completed"] = .bool(true); task["completed_at"] = .string(Dates.timestamp())
                     store.snapshot.tables["tasks"] = [task]

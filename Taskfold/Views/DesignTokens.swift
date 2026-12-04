@@ -68,6 +68,9 @@ enum DS {
         static let blockTime = SwiftUI.Font.caption.monospacedDigit()
         /// Today's hero title beside the 72 pt day ring: Fraunces SemiBold 30 (the opsz 72 cut), relative to largeTitle.
         static let heroTitle = SwiftUI.Font.custom(displayTitleFace, size: 30, relativeTo: .largeTitle)
+        /// "A clear day." on an empty Today (Phase 11.15): Fraunces SemiBold 22 (the opsz 24 cut), relative to title2. The one place Fraunces
+        /// is used outside a screen title; a display moment, so it comes through this role and never an ad-hoc `Font.custom`.
+        static let emptyTitle = SwiftUI.Font.custom(screenTitleFace, size: 22, relativeTo: .title2)
         /// The hero figure's lead, "4h 30m": 15 pt semibold, tabular. Its rest, " of 7h 30m", is `heroFigureRest`.
         static let heroFigure = SwiftUI.Font.title3.weight(.semibold).monospacedDigit()
         static let heroFigureRest = SwiftUI.Font.body.monospacedDigit()

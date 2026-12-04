@@ -122,6 +122,8 @@ struct HourlyPlannerView: View {
             proposal.startHandled = proposal.startRequest
             startProposal()
         }
+        // "Also place This Evening tasks" (Schedule my day's panel): propose the day again with or without the evening shelf.
+        .onChange(of: proposal?.includeEvening ?? false) { _, _ in if proposal?.isActive == true { refitProposal() } }
         .onChange(of: busy.revision) { _, _ in
             // A meeting that appeared or moved: the blocks stay, and the strip offers Re-fit.
             if let proposal, let plan = proposal.plan, plan.context.events != events { proposal.plan = plan.withEvents(events) }
@@ -284,7 +286,7 @@ struct HourlyPlannerView: View {
             guard task.durationMinutes != nil, !task.completed, let start = TaskPlanning.start(task, calendar: calendar), start >= now else { return task }
             var copy = task; for (key, value) in CalendarLink.unscheduleFields { copy[key] = value }; return copy
         }
-        let plan = SchedulePlan.make(tasks: pool, events: events, on: day, hours: hours, eveningIDs: Set(store.planningState.evening), notBefore: now == bounds.start ? nil : now, calendar: calendar)
+        let plan = SchedulePlan.make(tasks: pool, events: events, on: day, hours: hours, eveningIDs: Set(store.planningState.evening), placeEvening: proposal.includeEvening, notBefore: now == bounds.start ? nil : now, calendar: calendar)
         guard !plan.blocks.isEmpty else { feedback = "There is no free time left today to fit these."; feedbackRequest = nil; return }
         proposal.begin(plan)
         feedback = nil; feedbackRequest = nil
@@ -307,7 +309,7 @@ struct HourlyPlannerView: View {
         #if DEBUG
         if ScheduleFixture.enabled { notBefore = nil }  // fixtures are captured at any hour
         #endif
-        let plan = SchedulePlan.make(tasks: tasks, events: events, on: day, hours: hours, eveningIDs: Set(store.planningState.evening), notBefore: notBefore, calendar: calendar)
+        let plan = SchedulePlan.make(tasks: tasks, events: events, on: day, hours: hours, eveningIDs: Set(store.planningState.evening), placeEvening: proposal.includeEvening, notBefore: notBefore, calendar: calendar)
         if case .needsEstimates = plan.state, let addEstimates { proposal.discard(); addEstimates(); return }
         proposal.begin(plan)
         feedback = nil; feedbackRequest = nil
@@ -318,7 +320,7 @@ struct HourlyPlannerView: View {
     private func refitProposal() {
         guard let proposal, let plan = proposal.plan else { return }
         let from = plan.context.earliest ?? bounds.start
-        proposal.plan = plan.refitted(from: from, tasks: tasks, events: events, eveningIDs: Set(store.planningState.evening))
+        proposal.plan = plan.refitted(from: from, tasks: tasks, events: events, eveningIDs: Set(store.planningState.evening), placeEvening: proposal.includeEvening)
         if proposal.selected == nil || proposal.plan?.blocks.contains(where: { $0.id == proposal.selected }) != true { proposal.selected = proposal.plan?.blocks.first?.id }
     }
     private func applyProposal() {

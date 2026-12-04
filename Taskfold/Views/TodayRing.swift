@@ -34,7 +34,25 @@ struct TodayRingView: View {
     var ghostID: String? = nil
     /// A segment just planned (frame D): it fills in along the arc, lit, then settles. Not with Reduce Motion.
     var freshID: String? = nil
+    /// Craft moment (Phase 11.15): every task planned for today is done. The segments gather into one continuous crimson ring with a
+    /// check inside. It is drawn as it is whenever the day is done; `closePlayback` (a new value) plays the close once.
+    var closed = false
+    var closePlayback: UUID? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 0 to 1: how far the crimson ring has closed (its opacity with Reduce Motion), and how much of the check is drawn.
+    @State private var closeProgress: Double
+    @State private var checkProgress: Double
+    @State private var playedClose: UUID?
+    init(ring: TodayRing, hue: @escaping (String) -> ProjectHue, size: CGFloat = Brand.Ring.size, filling: Set<String> = [], pending: Set<String> = [],
+         badge: Int? = nil, flight: FoldFlight? = nil, showsOverflow: Bool = false, focusID: String? = nil, ghostID: String? = nil, freshID: String? = nil,
+         closed: Bool = false, closePlayback: UUID? = nil) {
+        self.ring = ring; self.hue = hue; self.size = size; self.filling = filling; self.pending = pending; self.badge = badge; self.flight = flight
+        self.showsOverflow = showsOverflow; self.focusID = focusID; self.ghostID = ghostID; self.freshID = freshID
+        self.closed = closed; self.closePlayback = closePlayback
+        _closeProgress = State(initialValue: closed && closePlayback == nil ? 1 : 0)
+        _checkProgress = State(initialValue: closed && closePlayback == nil ? 1 : 0)
+    }
+    private struct CloseKey: Equatable { var closed: Bool; var playback: UUID? }
 
     /// Stroke widths scale with the ring, so a 28pt Calendar ring keeps the same proportions as the 72pt one.
     private var scale: CGFloat { size / CGFloat(Brand.Ring.size) }
@@ -49,6 +67,7 @@ struct TodayRingView: View {
         let diameter = size - doneWidth
         let circumference = Double.pi * Double(diameter)
         ZStack {
+            ZStack {
             // The unplanned remainder only: a dashed hairline. Planned work never has grey under it.
             let rest = ring.remainder
             if rest.length > 0.0005 {
@@ -81,6 +100,9 @@ struct TodayRingView: View {
                         .shadow(color: focusID == segment.id ? colour.opacity(0.45) : .clear, radius: focusID == segment.id ? 3 : 0)
                 }
             }
+            }
+            .opacity(1 - closeProgress)
+            if closed || closeProgress > 0 { closedRing(diameter: diameter, width: doneWidth) }
         }
         .frame(width: diameter, height: diameter)
         .frame(width: size, height: size)
@@ -107,7 +129,44 @@ struct TodayRingView: View {
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.4, bounce: 0.3), value: pending)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: focusID)
         .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.2), value: ghostID)
+        .task(id: CloseKey(closed: closed, playback: closePlayback)) { await runClose() }
         .accessibilityHidden(true)
+    }
+
+    /// The closed ring: one continuous crimson stroke at the done width over a soft halo, and the check inside. Moving: the stroke
+    /// sweeps round the circle (600 ms, the `Motion.settle` spring stretched to 600 ms) and the check is drawn after it (300 ms). Reduce Motion: it cross-fades in.
+    private func closedRing(diameter: CGFloat, width: CGFloat) -> some View {
+        let crimson = Color(brand: Brand.crimson)
+        let moves = CraftMoments.ringClosePlan(reduceMotion: reduceMotion).usesMovement
+        let circle = Circle().rotation(.degrees(-90))
+        return ZStack {
+            circle.stroke(crimson.opacity(0.12), style: StrokeStyle(lineWidth: width * 1.85, lineCap: .round))
+            circle.stroke(crimson, style: StrokeStyle(lineWidth: width, lineCap: .round))
+        }
+        .mask {
+            // The sweep reveals the stroke from 12 o'clock; without movement the whole ring is there and only its opacity changes.
+            circle.trim(from: 0, to: moves ? max(0.0001, closeProgress) : 1).stroke(Color.black, style: StrokeStyle(lineWidth: width * 2.2, lineCap: .round))
+        }
+        .opacity(moves ? 1 : closeProgress)
+        .overlay {
+            DrawnCheck()
+                .trim(from: 0, to: checkProgress)
+                .stroke(crimson, style: StrokeStyle(lineWidth: max(2, size * 0.045), lineCap: .round, lineJoin: .round))
+                .frame(width: diameter * 0.52, height: diameter * 0.52)
+        }
+    }
+
+    @MainActor private func runClose() async {
+        guard closed else { closeProgress = 0; checkProgress = 0; return }
+        // Drawn as it is unless the Workspace asked for the close to play, and each request plays once.
+        guard let closePlayback, closePlayback != playedClose else { closeProgress = 1; checkProgress = 1; return }
+        playedClose = closePlayback
+        let plan = CraftMoments.ringClosePlan(reduceMotion: reduceMotion)
+        closeProgress = 0; checkProgress = 0
+        withAnimation(plan.usesMovement ? .spring(duration: plan.closeDuration, bounce: 0.1) : .easeOut(duration: plan.closeDuration)) { closeProgress = 1 }
+        try? await Task.sleep(for: .seconds(plan.checkDelay))
+        guard !Task.isCancelled else { closeProgress = 1; checkProgress = 1; return }
+        withAnimation(.easeOut(duration: plan.checkDuration)) { checkProgress = 1 }
     }
 }
 

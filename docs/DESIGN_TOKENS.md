@@ -52,6 +52,7 @@ Use `.continuous` style for every rounded rectangle.
 | `badge` | `.caption2.weight(.semibold).monospacedDigit()` |
 | `inspectorLabel` | `.subheadline` (Mac) / `.body` (iOS) |
 | `heroTitle` (Mac only) | `Font.custom("Fraunces-SemiBold", size: 30, relativeTo: .largeTitle)`, Today's title beside the 72 pt day ring |
+| `emptyTitle` | `Font.custom("Fraunces24pt-SemiBold", size: 22, relativeTo: .title2)` (Mac; iOS uses 28). "A clear day." on an empty Today, the one display moment outside a screen title |
 | `heroFigure` / `heroFigureRest` (Mac only) | `.title3.weight(.semibold)` / `.body`, both tabular: "**4h 30m** of 7h 30m" |
 | `heroMeta` (Mac only) | `.callout`, tabular: "3h free · 1h 30m done", the overbooked suggestion and the empty day's teaching line |
 | `rowEstimate` (Mac only) | `.footnote`, tabular: the "45m" at the end of a Today row and on Plan your day's rows |
