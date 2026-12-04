@@ -1560,9 +1560,7 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(app.textNamed("Planned \u{201C}Draft the newsletter intro\u{201D} for today · 45m").exists, "The toast names the task and its estimate")
         XCTAssertTrue(app.staticTexts["title-dr-newsletter"].exists, "The task joins Today")
         XCTAssertFalse(candidate.exists, "and leaves the tray")
-        XCTAssertTrue(app.buttons["undoConfirmation"].exists, "The toast offers Undo")
-        // In this test window the toast bar sits below the window's bottom edge (not hittable), so use the shortcut the toast shows.
-        app.typeKey("z", modifierFlags: .command)
+        app.buttons["undoConfirmation"].click()
         XCTAssertTrue(waitForDisappearance(app.staticTexts["title-dr-newsletter"], timeout: 5), "Undo takes it back out of Today")
         app.typeKey("p", modifierFlags: .command)
         XCTAssertTrue(waitForDisappearance(tray, timeout: 5), "⌘P again closes the tray")

@@ -1,0 +1,22 @@
+{
+  "configurations": [
+    {
+      "id": "6A1C0E5E-2B6B-4C57-9A53-0F1E5D7A9B10",
+      "name": "Configuration 1",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {
+    "systemAttachmentLifetime": "keepNever"
+  },
+  "testTargets": [
+    {
+      "target": {
+        "containerPath": "container:Taskfold.xcodeproj",
+        "identifier": "5DED2D04DB49D4091162647E",
+        "name": "TaskfoldUITests"
+      }
+    }
+  ],
+  "version": 1
+}
