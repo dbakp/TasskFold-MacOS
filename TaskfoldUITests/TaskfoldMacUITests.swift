@@ -1371,7 +1371,8 @@ final class TaskfoldMacUITests: XCTestCase {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture"]; app.launch(); defer { app.terminate() }
         let row = app.staticTexts["title-drag-fixture-2"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        let sidebarToday = app.outlines["Sidebar"].staticTexts["Today"].firstMatch
+        // The fixture has an overdue task, so the Today row reads "Today, 1 overdue" (sidebar overdue capsule, #252), not plain "Today".
+        let sidebarToday = app.outlines["Sidebar"].staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Today' OR label BEGINSWITH 'Today'")).firstMatch
         XCTAssertTrue(sidebarToday.waitForExistence(timeout: 5)); sidebarToday.click()
         row.click()
         app.typeKey(" ", modifierFlags: [])
@@ -1554,10 +1555,14 @@ final class TaskfoldMacUITests: XCTestCase {
         candidate.click()
         let toast = app.descendants(matching: .any)["confirmationToast"]
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textNamed("Planned \u{201C}Draft the newsletter intro\u{201D} for today · 45m").waitForExistence(timeout: 5), app.debugDescription)
-        XCTAssertTrue(app.staticTexts["title-dr-newsletter"].waitForExistence(timeout: 5), "The task joins Today")
-        XCTAssertTrue(waitForDisappearance(candidate, timeout: 5), "and leaves the tray")
-        app.buttons["undoConfirmation"].click()
+        // The toast lives 5 s and each wait costs about a second, so once it is up (it appears in the same change that plans the task)
+        // the checks below read the current state, and Undo is pressed well inside its window.
+        XCTAssertTrue(app.textNamed("Planned \u{201C}Draft the newsletter intro\u{201D} for today · 45m").exists, "The toast names the task and its estimate")
+        XCTAssertTrue(app.staticTexts["title-dr-newsletter"].exists, "The task joins Today")
+        XCTAssertFalse(candidate.exists, "and leaves the tray")
+        XCTAssertTrue(app.buttons["undoConfirmation"].exists, "The toast offers Undo")
+        // In this test window the toast bar sits below the window's bottom edge (not hittable), so use the shortcut the toast shows.
+        app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(waitForDisappearance(app.staticTexts["title-dr-newsletter"], timeout: 5), "Undo takes it back out of Today")
         app.typeKey("p", modifierFlags: .command)
         XCTAssertTrue(waitForDisappearance(tray, timeout: 5), "⌘P again closes the tray")
