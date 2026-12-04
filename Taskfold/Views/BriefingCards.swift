@@ -81,7 +81,8 @@ private struct BriefingLineText: View {
             return text + piece
         }
         .font(DS.Font.taskTitle)
-        .fixedSize(horizontal: false, vertical: true)
+        // No fixedSize(vertical) here or on the drop row: with it the card raised Today's minimum height past the window (1155 pt of
+        // content in an 840 pt window), which pushed the toast and the sidebar footer below the window's bottom edge.
     }
 }
 
@@ -138,7 +139,7 @@ private struct MorningCard: View {
                     .font(DS.Font.taskTitle).foregroundStyle(DS.Palette.textPrimary).lineLimit(2)
                 Text(drop.detail).font(DS.Font.taskTitle).foregroundStyle(DS.Palette.textSecondary)
             }
-            .fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+            .accessibilityHidden(true)
             Spacer(minLength: DS.Space.m)
             Button("Someday") { workspace.moveToSomeday([drop.taskID]) }
                 .buttonStyle(BriefingButtonStyle())
