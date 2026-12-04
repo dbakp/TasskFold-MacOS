@@ -571,7 +571,7 @@ struct TaskListView: View {
                     TodayHero(title: contentTitle, subtitle: contentSubtitle,
                               ring: TodayRingMemo.ring(store: store, events: BriefingFixture.ringEvents ?? ringBusy.events, on: Date()), hue: hue,
                               // Segments wait for their folding row to land (round 3); with Reduce Motion they fill at once.
-                              pending: reduceMotion ? [] : Set(workspace.lingering.keys).subtracting(flight.landed), flight: flight,
+                              pending: reduceMotion ? [] : Set(workspace.lingering.keys).subtracting(flight.landed), clearDay: showsClearDay && datedEmpty, flight: flight,
                               shutdown: { workspace.shuttingDown = true }, setHours: { hoursSettings = true })
                     // Your day at a glance (Phase 11.13): the morning card before noon, the wrap-up card after working hours.
                     BriefingCards(events: ringBusy.events, calendarConnected: ringBusy.anyConnected)

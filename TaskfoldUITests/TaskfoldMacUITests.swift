@@ -6481,6 +6481,9 @@ extension TaskfoldMacUITests {
         XCTAssertTrue(craftText(bare.descendants(matching: .any)["emptyTitle"].firstMatch).contains("A clear day."))
         XCTAssertEqual(craftText(bare.descendants(matching: .any)["emptyLine"].firstMatch), "Nothing is due.")
                 XCTAssertFalse(bare.buttons["emptyOpenInbox"].exists); XCTAssertFalse(bare.buttons["emptyPickSomeday"].exists)
+        XCTAssertFalse(bare.descendants(matching: .any)["todayRing"].exists, "A clear day drops the teach line")
+        XCTAssertFalse(bare.descendants(matching: .any)["todayRingGraphic"].exists, "and the hero ring")
+        XCTAssertTrue(bare.staticTexts["listTitle"].exists || bare.descendants(matching: .any)["listTitle"].exists, "the title stays")
         bare.terminate()
         let full = XCUIApplication(); full.launchArguments = ["--uitesting", "--craft-fixture=empty-inbox"]; full.launch(); defer { full.terminate() }
         XCTAssertTrue(full.descendants(matching: .any)["emptyTitle"].firstMatch.waitForExistence(timeout: 15))
@@ -6488,6 +6491,15 @@ extension TaskfoldMacUITests {
         XCTAssertTrue(full.buttons["emptyOpenInbox"].exists); XCTAssertTrue(full.buttons["emptyPickSomeday"].exists)
         full.buttons["emptyOpenInbox"].click()
         XCTAssertTrue(full.staticTexts["Read that article about slow productivity"].waitForExistence(timeout: 5), "Open Inbox goes to the Inbox")
+    }
+
+    /// A day with an unestimated task still teaches: the teach line and the ring stay.
+    @MainActor func testTodayWithUnestimatedTaskKeepsTeachLine() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-ring-fixture=f"]; app.launch(); defer { app.terminate() }
+        let teach = app.descendants(matching: .any)["todayRing"].firstMatch
+        XCTAssertTrue(teach.waitForExistence(timeout: 15))
+        XCTAssertTrue(craftText(teach).contains("No estimates yet"), craftText(teach))
+        XCTAssertTrue(app.descendants(matching: .any)["todayRingGraphic"].firstMatch.exists)
     }
 
     /// The leftover: Schedule my day offers "Also place This Evening tasks", off by default; switching it on places the held evening tasks after working hours.
