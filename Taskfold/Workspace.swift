@@ -285,6 +285,8 @@ final class Workspace {
     var ringCloseCount = 0
     /// The close that waits for the last linger to end, and the daily-goal toast that waits behind it.
     @ObservationIgnored var pendingRingClose: CraftMoments.RingClose?
+    /// The ring last seen (see `observeDayRing`), the baseline a close is detected against.
+    @ObservationIgnored var observedRing: (account: String, day: String, ring: TodayRing)?
     @ObservationIgnored var pendingGoalToast: (() -> Void)?
     var calendarDay = Calendar.current.startOfDay(for: Date())
     var calendarMode: CalendarMode { didSet { UserDefaults.standard.set(calendarMode.rawValue, forKey: "calendarMode") } }
@@ -578,19 +580,17 @@ final class Workspace {
             run(task.completed ? "Reopen Task" : "Complete Task") { withAnimation(layout) { saved = store.toggleNativeTask(task) } }
             guard saved else { return }
             completing.remove(task.id)
-            let close = task.completed ? nil : ringCloseDecision(afterCompleting: task)
-            if !task.completed { Feedback.complete(sound: close == nil); beginLinger(task) }
+            if !task.completed { beginLinger(task); observeDayRing(); Feedback.complete(sound: pendingRingClose == nil) }
             confirm(task.completed ? "Reopened “\(task.title)”" : "Completed “\(task.title)”")
-            if !task.completed { finishCompletion(close) }
+            if !task.completed { finishCompletion() }
             return
         }
         if hierarchyPresentation {
             let now = Date()
             guard runSelection([task], name: task.completed ? "Reopen Task" : "Complete Task", action: { _ in .completion(!task.completed, now) }) else { return }
-            let close = task.completed ? nil : ringCloseDecision(afterCompleting: task)
-            if !task.completed { Feedback.complete(sound: close == nil); beginLinger(task) }
+            if !task.completed { beginLinger(task); observeDayRing(); Feedback.complete(sound: pendingRingClose == nil) }
             confirm(task.completed ? "Reopened “\(task.title)”" : "Completed “\(task.title)”")
-            if !task.completed { finishCompletion(close) }
+            if !task.completed { finishCompletion() }
             return
         }
         completing.remove(task.id)
@@ -600,8 +600,8 @@ final class Workspace {
         }
         guard saved else { return }
         if !task.completed {
-            let close = ringCloseDecision(afterCompleting: task)
-            Feedback.complete(sound: close == nil); beginLinger(task); confirm("Completed “\(task.title)”"); finishCompletion(close)
+            beginLinger(task); observeDayRing()
+            Feedback.complete(sound: pendingRingClose == nil); confirm("Completed “\(task.title)”"); finishCompletion()
         }
     }
     func toggle(_ ids: Set<String>) {

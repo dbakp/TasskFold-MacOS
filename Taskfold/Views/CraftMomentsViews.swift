@@ -8,23 +8,29 @@ import AppKit
 // MARK: The ring closes
 
 extension Workspace {
-    /// Whether the completion that was just saved closes today's ring (once a day). Called after the commit and before the pling,
-    /// so the closing completion can keep the pling quiet and let the ring's own two-note cue play instead.
-    func ringCloseDecision(afterCompleting task: Record, now: Date = Date()) -> CraftMoments.RingClose? {
+    /// The one trigger for the ring close. It reads Today's ring and compares it with the last one seen (`CraftMoments.ringClose`),
+    /// so it does not matter how a task was completed: list, editor, Calendar, Plan your day, bulk select, keyboard, widget, Siri.
+    /// Called when the tasks change (RootView), and synchronously by the list's completion so the pling and the goal toast can
+    /// give way to the ring. Safe to call any number of times: the baseline moves on and a close is remembered once a day.
+    func observeDayRing(now: Date = Date()) {
         let calendar = Calendar.current
         let today = TaskPlanner.dayKey(now, calendar: calendar)
-        // Only a task planned for today moves the ring; finishing an overdue one never closes it.
-        guard TaskPlanner.plannedDay(task, calendar: calendar) == today else { return nil }
         let ring = DayPlan.todayRing(store.tasks, events: [], on: now, hours: store.workingHours, calendar: calendar)
-        return CraftMoments.ringClose(isDone: CraftMoments.dayDone(ring) != nil, today: today,
-                                      lastClosedDay: UserDefaults.standard.string(forKey: CraftMoments.ringCloseKey(account: store.userID)),
-                                      soundEnabled: CompletionSound.enabled)
+        let baseline = observedRing?.account == store.userID ? observedRing : nil
+        observedRing = (store.userID, today, ring)
+        guard pendingRingClose == nil else { return }
+        let lastClosed = UserDefaults.standard.string(forKey: CraftMoments.ringCloseKey(account: store.userID))
+        guard let close = CraftMoments.ringClose(previous: baseline?.ring, previousDay: baseline?.day, current: ring, today: today, lastClosedDay: lastClosed,
+                                                 soundEnabled: CompletionSound.enabled, appActive: NSApplication.shared.isActive) else { return }
+        pendingRingClose = close
+        if lingering.isEmpty { fireRingClose() }
     }
 
-    /// After a completion is saved: remember the close, if there is one, so it can wait for the last row to land, then look at the
-    /// daily goal (whose toast waits behind the ring).
-    func finishCompletion(_ close: CraftMoments.RingClose?) {
-        pendingRingClose = close
+    /// The app became active: whatever changed while it was away is not a moment, so the next look starts a new baseline.
+    func forgetObservedRing() { observedRing = nil }
+
+    /// After a completion from the list is saved: look at the ring, then at the daily goal (whose toast waits behind the ring).
+    func finishCompletion() {
         celebrateDailyGoalIfReached()
         if lingering.isEmpty { fireRingClose() }
     }
@@ -36,6 +42,12 @@ extension Workspace {
             return
         }
         pendingRingClose = nil
+        // Undone before it played: the day is not done any more, so there is nothing to close.
+        let now = Date(), calendar = Calendar.current
+        guard CraftMoments.dayDone(DayPlan.todayRing(store.tasks, events: [], on: now, hours: store.workingHours, calendar: calendar)) != nil else {
+            if let toast = pendingGoalToast { pendingGoalToast = nil; toast() }
+            return
+        }
         let key = CraftMoments.ringCloseKey(account: store.userID)
         UserDefaults.standard.set(TaskPlanner.dayKey(Date(), calendar: .current), forKey: key)
         if close.animate {

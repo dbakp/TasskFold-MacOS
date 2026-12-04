@@ -60,15 +60,6 @@ struct TodayHero: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
         .onDrop(of: [.taskfoldTask], delegate: RingDropDelegate(workspace: workspace))
-        #if DEBUG
-        // Counters for the UI tests: how often the ring closed, how often its cue sounded, and how many of today's tasks the store (not the
-        // lingering row) says are done.
-        .overlay(alignment: .bottomTrailing) {
-            Color.clear.frame(width: 1, height: 1).accessibilityElement()
-                .accessibilityIdentifier("craftCounters")
-                .accessibilityLabel("close=\(workspace.ringCloseCount) sound=\(CompletionSound.ringPlays) done=\(ring.doneCount) of=\(ring.taskCount)")
-        }
-        #endif
         .overlay(alignment: .topLeading) { if let preview { tooltip(preview) } }
         .onChange(of: workspace.drag.active) { _, active in if !active { workspace.ringDrop = nil } }
         #if DEBUG
