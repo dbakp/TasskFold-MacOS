@@ -20,9 +20,14 @@ struct TodayHero: View {
     var ring: TodayRing
     var hue: (String) -> ProjectHue
     var pending: Set<String> = []
+    /// The clear-day view is showing (no Today tasks at all): the header keeps the title and date and drops the ring and the teach line.
+    var clearDay = false
     var flight: FoldFlight
     let shutdown: () -> Void
     let setHours: () -> Void
+
+    /// Bare header: a clear day with nothing being dragged. While a drag is active the ring returns as the drop target.
+    private var bare: Bool { clearDay && !workspace.drag.active && workspace.ringDrop == nil }
 
     private var dropPreview: RingDropPreview? {
         guard let drop = workspace.ringDrop else { return nil }
@@ -38,7 +43,7 @@ struct TodayHero: View {
         let hero = preview?.hero ?? DayPlan.heroFigure(ring, suggestion: DayPlan.overflowSuggestion(fix))
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: DS.Space.xl) {
-                if showRing { ringView(preview) }
+                if showRing && !bare { ringView(preview) }
                 leading(hero: hero, fix: fix, previewing: preview != nil)
                 Spacer(minLength: DS.Space.l)
             }
@@ -46,7 +51,7 @@ struct TodayHero: View {
             // Large text: Plan wraps under the title block instead of truncating.
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 HStack(alignment: .center, spacing: DS.Space.xl) {
-                    if showRing { ringView(preview) }
+                    if showRing && !bare { ringView(preview) }
                     leading(hero: hero, fix: fix, previewing: preview != nil)
                 }
                 button(fix: fix)
@@ -131,6 +136,8 @@ struct TodayHero: View {
                         .accessibilityIdentifier("todayRingDetail")
                 }
                 .transition(.opacity)
+            } else if bare {
+                EmptyView()
             } else if hero.isEmpty && !previewing {
                 teachLine(alignment: .leading)
             } else {
