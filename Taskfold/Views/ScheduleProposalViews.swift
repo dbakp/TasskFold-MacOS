@@ -17,6 +17,15 @@ import SwiftUI
     /// Raised by the button, the menu command and the fixture. The planner answers by building a proposal.
     var startRequest = 0
     var startHandled = 0
+    /// "Also place This Evening tasks" (Plan your day's old step-3 option): off by default, and off again with every new proposal's
+    /// session. When on, tasks held for This Evening are placed after working hours, never later than 22:00.
+    var includeEvening: Bool = {
+        #if DEBUG
+        return ScheduleFixture.eveningOn   // `--schedule-evening-on` captures the option switched on
+        #else
+        return false
+        #endif
+    }()
     /// Bumped whenever a ghost is picked, so the calendar takes keyboard focus even when the selection did not change.
     var focusTick = 0
     var isActive: Bool { plan != nil }
@@ -301,6 +310,7 @@ struct ScheduleProposalPanel: View {
                     .padding(.horizontal, DS.Space.l).padding(.top, DS.Space.s).padding(.bottom, DS.Space.m)
                 }
                 .accessibilityIdentifier("scheduleProposalList")
+                eveningOption
                 footer
             }
         }
@@ -310,6 +320,33 @@ struct ScheduleProposalPanel: View {
         .sheet(isPresented: $showSettings) { PlannerSettingsView(busy: busy) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("scheduleProposalPanel")
+    }
+
+    /// Today's tasks held for This Evening (open, planned for the day). The option appears only when there are some.
+    private var eveningCount: Int {
+        guard let plan else { return 0 }
+        let held = Set(store.planningState.evening)
+        let day = TaskPlanner.dayKey(plan.context.day, calendar: plan.context.calendar)
+        return DayPlan.todayTasks(store.tasks, day: day, calendar: plan.context.calendar).filter { held.contains($0.id) }.count
+    }
+    /// "Also place This Evening tasks": off by default. Tasks you kept for the evening go after working hours, until 22:00.
+    @ViewBuilder private var eveningOption: some View {
+        let count = eveningCount
+        if count > 0 || proposal.includeEvening {
+            @Bindable var proposal = proposal
+            Toggle(isOn: $proposal.includeEvening) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Also place This Evening tasks").font(.system(size: 12, weight: .medium)).foregroundStyle(DS.Palette.textPrimary)
+                    Text(count == 1 ? "1 task · after working hours, until 22:00" : "\(count) tasks · after working hours, until 22:00")
+                        .font(.system(size: 11)).foregroundStyle(DS.Palette.textSecondary)
+                }
+            }
+            .toggleStyle(.checkbox)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, DS.Space.l).padding(.vertical, DS.Space.s)
+            .overlay(alignment: .top) { Rectangle().fill(DS.Palette.separator).frame(height: 0.5).padding(.horizontal, DS.Space.l) }
+            .accessibilityIdentifier("scheduleIncludeEvening")
+        }
     }
 
     private func subtitle(_ plan: SchedulePlan) -> String {
@@ -472,10 +509,17 @@ enum ScheduleFixture {
             return task
         }
     }
+    /// `--schedule-evening` holds two of the tasks for This Evening, so the panel offers "Also place This Evening tasks".
+    static var evening: Bool { enabled && ProcessInfo.processInfo.arguments.contains("--schedule-evening") }
+    static var eveningOn: Bool { evening && ProcessInfo.processInfo.arguments.contains("--schedule-evening-on") }
     @MainActor static func apply(store: Store, workspace: Workspace) {
         store.snapshot = Snapshot()
         store.snapshot.tables["projects"] = projects(user: store.userID)
         store.snapshot.tables["tasks"] = tasks(user: store.userID)
+        if evening {
+            store.snapshot.tables["view_orders"] = [Record(["id": .string(Planning.eveningKey(store.calendarContext.today)), "user_id": .string(store.userID),
+                                                            "ids": .array([.string("schedule-2"), .string("schedule-4")])])]
+        }
         workspace.section = .calendar; workspace.calendarMode = .day
         workspace.calendarDay = Calendar.current.startOfDay(for: Date())
     }

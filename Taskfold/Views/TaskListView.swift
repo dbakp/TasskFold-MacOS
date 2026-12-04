@@ -678,7 +678,24 @@ struct TaskListView: View {
         default: return EmptyContent(symbol: "checkmark.seal", tint: quiet, title: "All clear", line: "Press ⌘N to add something new.")
         }
     }
-    private var emptyState: some View {
+    /// A day with nothing due and nothing completed gets the "A clear day." moment (Phase 11.15) instead of the generic empty state.
+    private var showsClearDay: Bool {
+        scope == .today && workspace.search.isEmpty && !isSavedFilterScope && workspace.completedTodayCount() == 0
+    }
+    private var clearDay: CraftMoments.EmptyToday {
+        let listed = Planning.listedSomeday(rows: store.rows(Planning.table), account: store.userID)
+        let inbox = store.focusScope?.hideOtherBadges == true ? 0 : store.inboxProductiveReading.work.filter { InboxReviewRequest.eligible($0) && !Planning.hides($0, listed: listed) }.count
+        return CraftMoments.emptyToday(inboxCount: inbox, somedayCount: store.focusScope?.hideOtherBadges == true ? 0 : store.somedayCount)
+    }
+    @ViewBuilder private var emptyState: some View {
+        if showsClearDay {
+            ClearDayView(content: clearDay, openInbox: { workspace.section = .inbox }, pickFromSomeday: { workspace.section = .someday })
+                .id("clear-day").selectionDisabled().listRowSeparator(.hidden)
+        } else {
+            genericEmptyState
+        }
+    }
+    private var genericEmptyState: some View {
         let content = emptyContent
         return ContentUnavailableView {
             Label { Text(content.title) } icon: { Image(systemName: content.symbol).foregroundStyle(content.tint.opacity(0.75)) }
@@ -912,7 +929,7 @@ struct TaskListView: View {
         }
         if !store.online || store.notice != nil { line("status", token: (store.notice ?? "") + (store.online ? "1" : "0")) { statusRow } }
         if store.syncing && store.tasks.isEmpty && store.lastSync == nil && !store.localMode { line("skeleton") { SkeletonRows().padding(.vertical, DS.Space.m) } }
-        if filtered.isEmpty && !dated || datedEmpty { let title = emptyContent.title; line("empty", token: title) { emptyState } }
+        if filtered.isEmpty && !dated || datedEmpty { let title = showsClearDay ? "clear-day" : emptyContent.title; line("empty", token: title) { emptyState } }
         if dated {
             let rings = upcomingRings
             let groups = datedEmpty ? [] : dayGroups

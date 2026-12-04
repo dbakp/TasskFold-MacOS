@@ -133,6 +133,8 @@ enum TaskListEngine {
     var assigned = false
     var muted = false
     var lingering = false
+    /// The last part of the exit (Phase 11.15): the row folds up along its top edge, or fades with Reduce Motion.
+    var folding = false
     var highlighted = false
     var todayRow = false
     var summary = ""
@@ -149,6 +151,7 @@ enum TaskListEngine {
         let lingeringDone = workspace.isLingering(task.id)
         checked = task.completed || lingeringDone
         lingering = workspace.lingering[task.id] != nil
+        folding = workspace.folding.contains(task.id)
         priority = task.priority
         let project = store.record("projects", id: task.string("project_id"))
         doneColor = AKPalette.hue(DS.Palette.project(project))
@@ -721,6 +724,7 @@ final class AppKitTaskCell: NSTableCellView {
         let lingeringStarted = content.lingering && previous?.lingering != true && previous?.id == content.id
         if !content.lingering { resetFold(); updateMute() } else if !lingeringStarted, previous?.id != content.id { alphaValue = 0 }
         if lingeringStarted { foldAway() }
+        if content.folding && previous?.folding != true { foldUp() }
         if content.highlighted {
             highlight.layer?.backgroundColor = AKPalette.accent.withAlphaComponent(0.10).cgColor
             NSAnimationContext.runAnimationGroup { $0.duration = 0.12; highlight.animator().alphaValue = 1 }
@@ -911,59 +915,83 @@ final class AppKitTaskCell: NSTableCellView {
         self.popover = popover
     }
 
-    /// A completed row folds as `FoldAway` folds a List row: its halves crease flat about the midline, then the strip
-    /// flies to its ring segment on Today or shrinks toward the leading edge and fades elsewhere. Reduce Motion fades it.
+    /// A completed row that has a segment on Today's ring folds as `FoldAway` folds a List row: its halves crease flat about the
+    /// midline, then the strip flies to its ring segment. Every other row keeps its completed look for the linger and is folded up
+    /// along its top edge afterwards (`foldUp`); the workspace is told so, because it times that phase.
     private func foldAway() {
         lingerTicket += 1
         let ticket = lingerTicket
         resetFold()
         guard let context else { alphaValue = 0; return }
-        guard !context.reduceMotion, let fold = makeFold() else {
-            NSAnimationContext.runAnimationGroup { animation in
-                animation.duration = FoldMotion.duration * 0.6
-                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                self.animator().alphaValue = 0
-            }
+        let flight = context.scope == .today ? context.flight : nil
+        guard !context.reduceMotion, let flight, flight.flies(taskID), let fold = makeFold() else {
+            context.workspace.foldRows.insert(taskID)
             return
         }
         let crease = FoldMotion.creaseDuration
         fold.crease(duration: crease)
-        let flight = context.scope == .today ? context.flight : nil
-        if let flight, flight.flies(taskID) {
-            let id = taskID, hue = DS.Palette.project(context.store.record("projects", id: task?.string("project_id") ?? ""))
-            DispatchQueue.main.asyncAfter(deadline: .now() + crease * 0.92) { [weak self] in
-                guard let self, self.lingerTicket == ticket, let window = self.window, let root = window.contentView else { return }
-                let rect = self.convert(self.currentLayout().content, to: nil)
-                let global = CGRect(x: rect.minX, y: root.bounds.height - rect.maxY, width: rect.width, height: rect.height)
-                if flight.launch(id: id, from: global, hue: hue) { self.resetFold(); self.alphaValue = 0 }
-                else { self.foldLayers?.travel(duration: FoldMotion.flightDuration, delay: crease * 0.8 - crease * 0.92) }
-            }
+        let id = taskID, hue = DS.Palette.project(context.store.record("projects", id: task?.string("project_id") ?? ""))
+        DispatchQueue.main.asyncAfter(deadline: .now() + crease * 0.92) { [weak self] in
+            guard let self, self.lingerTicket == ticket, let window = self.window, let root = window.contentView else { return }
+            let rect = self.convert(self.currentLayout().content, to: nil)
+            let global = CGRect(x: rect.minX, y: root.bounds.height - rect.maxY, width: rect.width, height: rect.height)
+            if flight.launch(id: id, from: global, hue: hue) { self.resetFold(); self.alphaValue = 0 }
+            else { self.foldLayers?.travel(duration: FoldMotion.flightDuration, delay: crease * 0.8 - crease * 0.92) }
+        }
+    }
+
+    /// The fold (Phase 11.15): once the linger is over the row folds up along its top edge (perspective 400, rotateX 0 to -90 degrees,
+    /// 260 ms, ease-in) and then leaves, so the rows below rise. Reduce Motion: a 150 ms fade. The data was written at tap.
+    private func foldUp() {
+        lingerTicket += 1
+        guard let context else { alphaValue = 0; return }
+        let plan = CraftMoments.foldPlan(reduceMotion: context.reduceMotion)
+        let duration = plan.duration * FoldMotion.slowFactor
+        if plan.kind == .rotate, let (image, box) = foldSnapshot() {
+            let fold = AppKitTopFoldLayers(image: image, frame: box, scale: window?.backingScaleFactor ?? 2, perspective: plan.perspective)
+            layer?.addSublayer(fold.host)
+            topFold = fold
+            hideForFold()
+            fold.run(angle: plan.endAngle, duration: duration)
         } else {
-            fold.travel(duration: FoldMotion.flightDuration, delay: crease * 0.8)
+            NSAnimationContext.runAnimationGroup { animation in
+                animation.duration = duration
+                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                self.animator().alphaValue = 0
+            }
         }
     }
 
     private var foldLayers: AppKitFoldLayers?
+    private var topFold: AppKitTopFoldLayers?
     /// While the halves show, the row's own drawing and text views are hidden behind them.
-    private var folding: Bool { foldLayers != nil }
-    private func makeFold() -> AppKitFoldLayers? {
-        guard let layer, window != nil else { return nil }
+    private var folding: Bool { foldLayers != nil || topFold != nil }
+    /// The row's content as a picture, for the layers that animate in its place.
+    private func foldSnapshot() -> (CGImage, CGRect)? {
+        guard layer != nil, window != nil else { return nil }
         let box = currentLayout().content
         guard box.width > 1, box.height > 1, let rep = bitmapImageRepForCachingDisplay(in: box) else { return nil }
         cacheDisplay(in: box, to: rep)
         guard let image = rep.cgImage else { return nil }
-        let fold = AppKitFoldLayers(image: image, frame: box, scale: window?.backingScaleFactor ?? 2)
-        layer.addSublayer(fold.host)
-        foldLayers = fold
+        return (image, box)
+    }
+    private func hideForFold() {
         for view in [titleText, noteText, assignee] as [NSView?] { view?.isHidden = true }
         highlight.isHidden = true
         needsDisplay = true
+    }
+    private func makeFold() -> AppKitFoldLayers? {
+        guard let layer, let (image, box) = foldSnapshot() else { return nil }
+        let fold = AppKitFoldLayers(image: image, frame: box, scale: window?.backingScaleFactor ?? 2)
+        layer.addSublayer(fold.host)
+        foldLayers = fold
+        hideForFold()
         return fold
     }
     private func resetFold() {
-        guard let foldLayers else { return }
-        foldLayers.host.removeFromSuperlayer()
-        self.foldLayers = nil
+        guard foldLayers != nil || topFold != nil else { return }
+        foldLayers?.host.removeFromSuperlayer(); topFold?.host.removeFromSuperlayer()
+        foldLayers = nil; topFold = nil
         for view in [titleText, noteText, assignee] as [NSView?] { view?.isHidden = false }
         highlight.isHidden = false
         needsDisplay = true
@@ -1268,5 +1296,48 @@ final class AppKitTaskRowView: NSTableRowView {
         host.opacity = 0
         host.add(shrink, forKey: "shrink")
         host.add(fade, forKey: "fade")
+    }
+}
+
+/// A folding row as one piece (Phase 11.15): it turns about its top edge, away from the viewer, under a perspective of 400 points,
+/// shaded as it turns, and ends edge-on. The row is a picture of itself, so nothing about it can change while it moves.
+@MainActor final class AppKitTopFoldLayers {
+    let host = CALayer()
+    private let piece = CALayer(), shade = CAGradientLayer()
+    init(image: CGImage, frame: CGRect, scale: CGFloat, perspective: Double) {
+        let w = frame.width, h = frame.height
+        host.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        host.position = CGPoint(x: frame.midX, y: frame.midY)
+        var projection = CATransform3DIdentity
+        projection.m34 = -1 / CGFloat(max(perspective, 1))
+        host.sublayerTransform = projection
+        piece.contents = image
+        piece.contentsScale = scale
+        piece.contentsGravity = .resize
+        // The row's view is flipped, so a layer's y grows downward: anchor y 0 is its top edge, which stays put.
+        piece.anchorPoint = CGPoint(x: 0.5, y: 0)
+        piece.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        piece.position = CGPoint(x: w / 2, y: 0)
+        host.addSublayer(piece)
+        shade.frame = piece.bounds
+        shade.colors = [NSColor.black.withAlphaComponent(0.0).cgColor, NSColor.black.withAlphaComponent(0.22).cgColor]
+        shade.opacity = 0
+        piece.addSublayer(shade)
+    }
+    func run(angle degrees: Double, duration: Double) {
+        CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+        let turn = CABasicAnimation(keyPath: "transform")
+        turn.fromValue = CATransform3DIdentity
+        let end = CATransform3DMakeRotation(CGFloat(degrees) * .pi / 180, 1, 0, 0)
+        turn.toValue = end
+        turn.duration = duration
+        turn.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        piece.transform = end
+        piece.add(turn, forKey: "fold")
+        let dim = CABasicAnimation(keyPath: "opacity")
+        dim.fromValue = 0; dim.toValue = 1; dim.duration = duration
+        dim.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        shade.opacity = 1
+        shade.add(dim, forKey: "shade")
     }
 }

@@ -30,8 +30,8 @@ enum Feedback {
     static func tick() { performer.perform(.alignment, performanceTime: .now) }
     /// A dragged task landed.
     static func drop() { performer.perform(.levelChange, performanceTime: .now) }
-    /// A task was completed.
-    static func complete() { performer.perform(.levelChange, performanceTime: .drawCompleted); CompletionSound.play() }
+    /// A task was completed. The completion that closes the day's ring passes `sound: false`: the ring's own two-note cue plays instead.
+    static func complete(sound: Bool = true) { performer.perform(.levelChange, performanceTime: .drawCompleted); if sound { CompletionSound.play() } }
     /// A celebration moment, such as reaching the daily goal.
     static func celebrate() { performer.perform(.levelChange, performanceTime: .now) }
 }
@@ -47,10 +47,28 @@ enum CompletionSound {
         player?.prepareToPlay()
         return player
     }()
+    static var enabled: Bool { UserDefaults.standard.object(forKey: defaultsKey) == nil ? true : UserDefaults.standard.bool(forKey: defaultsKey) }
     static func play() {
-        guard UserDefaults.standard.object(forKey: defaultsKey) as? Bool ?? true, let player else { return }
+        guard enabled, let player else { return }
         player.currentTime = 0
         player.play()
+    }
+    /// The two-note cue for the ring closing (Phase 11.15): the same pluck, a fifth apart, 380 ms. Same setting; the caller plays it once a day.
+    private static var ringPlayer: AVAudioPlayer? = {
+        guard let url = Bundle.main.url(forResource: "complete-ring", withExtension: "wav") else { return nil }
+        let player = try? AVAudioPlayer(contentsOf: url)
+        player?.volume = 0.5
+        player?.prepareToPlay()
+        return player
+    }()
+    /// How many times the ring cue was asked to sound this launch (read by the UI tests).
+    private(set) static var ringPlays = 0
+    static func playRing() {
+        guard enabled else { return }
+        ringPlays += 1
+        guard let ringPlayer else { return }
+        ringPlayer.currentTime = 0
+        ringPlayer.play()
     }
 }
 
