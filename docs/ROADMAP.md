@@ -331,7 +331,7 @@ Positioning: "Things-level craft, Todoist-level power, and an assistant that pla
   - [ ] Mac UI tests `testDayRingPlanTrayPlansAndUndoes` and `testRowClickThenSpaceCompletesAfterSidebarFocus` fail on unchanged main too (not caused by 11.15); fix them.
   - [x] iOS #317: the same craft moments on iPhone and iPad (ring close with a success haptic, top-edge fold, "A clear day." with no header ring), the This Evening toggle in the Schedule my day sheet, and the iPad import screen as a full-screen cover so the whole mapping table shows. 9 new UI tests; Craft, Import, Briefing, iPad navigation and Schedule my day suites pass on iPhone and iPad.
   - [x] The ring now closes however the last planned task is completed: the task editor, Calendar, bulk select, keyboard, Plan your day, habits, and widgets, Siri or agents while the app is open (Mac #306, iOS #319; `CraftMoments.ringClose`, 16 tests). It is derived from the day's state, still once a day, and never plays on opening an already finished day; a completion made away from Today plays the cue then and shows the closed ring when Today appears. UI tests cover the editor (Mac), Calendar, bulk select and relaunch.
-  - [ ] iOS: in the craft test fixture, tapping the checkbox in the task editor didn't complete the task (no iOS editor test for the ring close yet). Check whether the editor checkbox works on main.
+  - [x] iOS: the task editor's checkbox only took taps on its thin ring, so tapping its centre did nothing. Fixed by making the whole checkbox tappable, with a UI test that completing from the editor closes the ring (iOS #321).
 
 **Decisions (the owner approved every default in bold on 3 December 2026)**
 1. Where Agents live in Settings: **a sixth tab, "Agents"**, or a section inside Privacy.
