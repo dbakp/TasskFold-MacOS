@@ -1452,6 +1452,40 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertGreaterThan(app.staticTexts["title-drag-fixture-2"].frame.minY, app.staticTexts["title-drag-fixture-3"].frame.minY)
     }
 
+    /// Section drag fixture: the header and the title of a task in the project's list. The task's section is the last header above it.
+    @MainActor private func sectionDragSection(_ app: XCUIApplication, _ task: String) -> String {
+        let keys = ["none": "Tasks", "sd-a": "Alpha", "sd-b": "Beta", "sd-empty": "Empty"]
+        let y = app.staticTexts["title-" + task].frame.minY
+        let above = keys.compactMap { key, name -> (String, CGFloat)? in
+            let header = app.buttons["section-collapse-group:sd-project:" + key]
+            return header.exists && header.frame.minY < y ? (name, header.frame.minY) : nil
+        }
+        return above.max { $0.1 < $1.1 }?.0 ?? "?"
+    }
+
+    /// In a project's list, a task dragged onto a row of another section, into an empty section, and back out into "no section" changes its section.
+    @MainActor func testProjectListSectionDrag() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--section-drag-fixture"]; app.launch(); defer { app.terminate() }
+        let alphaOne = app.staticTexts["title-sd-a1"], betaOne = app.staticTexts["title-sd-b1"], loose = app.staticTexts["title-sd-loose"]
+        XCTAssertTrue(alphaOne.waitForExistence(timeout: 10), "Fixture rows should appear\n" + app.debugDescription.prefix(6000)); XCTAssertTrue(betaOne.waitForExistence(timeout: 5))
+        XCTAssertEqual(sectionDragSection(app, "sd-a1"), "Alpha")
+        // Onto a row of another section.
+        alphaOne.click(forDuration: 0.4, thenDragTo: betaOne)
+        XCTAssertTrue(app.waitUntil(timeout: 8) { self.sectionDragSection(app, "sd-a1") == "Beta" }, "Alpha one moves into Beta\n" + app.debugDescription.components(separatedBy: "\n").filter { $0.contains("title-sd") || $0.contains("section-") || $0.contains("day-end") }.joined(separator: "\n"))
+        // Into the empty section.
+        let end = app.descendants(matching: .any)["day-end-group:sd-project:sd-empty"]
+        XCTAssertTrue(end.waitForExistence(timeout: 5), "The empty section has a drop area")
+        app.staticTexts["title-sd-a2"].click(forDuration: 0.4, thenDragTo: end)
+        XCTAssertTrue(app.waitUntil(timeout: 8) { self.sectionDragSection(app, "sd-a2") == "Empty" }, "Alpha two moves into the empty section")
+        // Out of a section into no section.
+        XCTAssertTrue(loose.waitForExistence(timeout: 5))
+        app.staticTexts["title-sd-b1"].click(forDuration: 0.4, thenDragTo: loose)
+        XCTAssertTrue(app.waitUntil(timeout: 8) { self.sectionDragSection(app, "sd-b1") == "Tasks" }, "Beta one moves out of its section")
+        // Onto a section header.
+        app.staticTexts["title-sd-loose"].click(forDuration: 0.4, thenDragTo: app.buttons["section-collapse-group:sd-project:sd-a"])
+        XCTAssertTrue(app.waitUntil(timeout: 8) { self.sectionDragSection(app, "sd-loose") == "Alpha" }, "A task dropped on a section header joins it")
+    }
+
     /// A P3 task dragged above the P1 band lands at the top of its own band, not where the pointer was.
     @MainActor func testDropStaysInsidePriorityBand() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--priority-fixture"]; app.launch()
