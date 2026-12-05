@@ -551,6 +551,21 @@ struct RootView: View {
                 try? store.persist()
             }
         }
+        // Section drag fixture: one project with three sections (two with tasks, one empty) and a loose task, local only.
+        if arguments.contains("--uitesting") && arguments.contains("--section-drag-fixture") {
+            store.startLocal(persist: false)
+            var snapshot = Snapshot()
+            snapshot.tables["projects"] = [Record(["id": .string("sd-project"), "name": .string("Section Drag"), "user_id": .string(store.userID)])]
+            snapshot.tables["sections"] = [("sd-a", "Alpha", 0), ("sd-b", "Beta", 1), ("sd-empty", "Empty", 2)].map { Record(["id": .string($0.0), "name": .string($0.1), "project_id": .string("sd-project"), "user_id": .string(store.userID), "order_index": .number(Double($0.2))]) }
+            snapshot.tables["tasks"] = [("sd-loose", "Loose task", ""), ("sd-a1", "Alpha one", "sd-a"), ("sd-a2", "Alpha two", "sd-a"), ("sd-b1", "Beta one", "sd-b")].map { id, title, section in
+                var task = Record.task(user: store.userID, project: "sd-project", date: nil)
+                task["id"] = .string(id); task["title"] = .string(title); task["section_id"] = section.isEmpty ? .null : .string(section)
+                return task
+            }
+            store.snapshot = snapshot
+            workspace.section = .project("sd-project")
+            try? store.persist()
+        }
         if ConversationFixture.enabled { store.startLocal(persist: false); store.seedConversationFixture(); workspace.section = .inbox }
         if arguments.contains("--uitesting") && arguments.contains("--workflow-fixture") { store.startLocal(persist: false); store.seedWorkflowFixture(); workspace.section = .inbox }
         // The sandboxed UI runner cannot write this app's protected cache.
