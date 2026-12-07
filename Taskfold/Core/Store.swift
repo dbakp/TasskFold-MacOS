@@ -551,6 +551,7 @@ final class Store {
     @ObservationIgnored private let projectMemberReads = ProjectMemberReads()
     private var accountGeneration = UUID() { didSet {
         workspaceReadBase = nil
+        refusedMutations = []
         widgetCompletionSignatures.clear()
         spotlight.suspend()
         recordReadCache.clear()
@@ -2781,7 +2782,8 @@ final class Store {
             for child in allProjects where child.string("parent_id") == id {
                 changes.append(Mutation(table: "projects", recordID: child.id, method: "PATCH", fields: ["parent_id": .null, "ancestor_archived": .bool(false)]))
             }
-            for task in tasks where task.string("project_id") == id {
+            // Parents first: the server refuses to move a subtask out of its parent's project, and a parent's move carries its subtasks.
+            for task in ProjectOrganization.parentsFirst(tasks.filter { $0.string("project_id") == id }) {
                 changes.append(Mutation(table: "tasks", recordID: task.id, method: "PATCH", fields: ["project_id": .null, "section_id": .null]))
             }
             for section in rows("sections") where section.string("project_id") == id {
@@ -3014,7 +3016,10 @@ final class Store {
         return true
     }
     /// Requests a sync. One runs at a time; a request made during a sync is kept and served by exactly one follow-up.
-    func sync() async { fullReadRequested = true; await syncRunner.request() }
+    /// Mutations the server refused this session. They stay queued; an explicit sync tries them again.
+    @ObservationIgnored private var refusedMutations: Set<UUID> = []
+    @ObservationIgnored private var refusalReason = ""
+    func sync() async { fullReadRequested = true; refusedMutations = []; await syncRunner.request() }
     /// A sync that may fetch only what changed: realtime events, the safety-net poll and the follow-up to a local edit.
     /// Anything unproven falls back to the full read inside `WorkspaceReadPlanner`.
     func syncAutomatically() async { await syncRunner.request() }
@@ -3109,6 +3114,7 @@ final class Store {
         syncing = true; let generation = accountGeneration, account = userID
         let refreshSession = backend.reminderSessionIncarnation
         var sending: Mutation?
+        var failedSend: Mutation?
         defer {
             syncing = false
             // A conflict left parked by an unfinished merge (or by an earlier app version) resolves itself.
@@ -3166,8 +3172,12 @@ final class Store {
                 // Compatibility pauses delivery, not access or the optimistic draft.
                 // Continue the read so restored support can resume this exact intention.
                 if !PersonalTaskTypes.canSend(mutation, boundary: boundary) || !WorkflowUndo.canSend(mutation, boundary: boundary, service: workflowService, origin: try? backend.accountRemovalOrigin) { break }
+                // A head the server refused is not retried on every sync: the read below still runs.
+                if refusedMutations.contains(mutation.id) { break }
                 sending = mutation
-                let saved = try await backend.send(mutation, expectedAccount: account)
+                let saved: Record?
+                do { saved = try await backend.send(mutation, expectedAccount: account) }
+                catch { failedSend = mutation; throw error }
                 sent = sent.adding(mutation)
                 guard generation == accountGeneration else { return }
                 guard snapshot.acknowledge(mutation, saved: saved) else { throw TeamCompletion.conflict }
@@ -3284,6 +3294,14 @@ final class Store {
                    generation == accountGeneration, snapshot.pending.first == mutation {
                     await dropEditsToDeletedTask(mutation, generation: generation)
                 }
+                // A plain refusal must not stall reads: park the change, try the others, then read.
+                if let failed = failedSend, syncConflict == nil, focusSyncConflict == nil, SendRefusal.isRefusal(error),
+                   generation == accountGeneration, snapshot.pending.first == failed {
+                    refusedMutations.insert(failed.id); refusalReason = error.localizedDescription
+                    if let next = SendRefusal.rotated(snapshot.pending, refused: refusedMutations) { snapshot.pending = next; try? persist() }
+                    fullReadRequested = true
+                    Task { await self.syncAutomatically() }
+                }
             }
             return
         }
@@ -3295,9 +3313,11 @@ final class Store {
         if workflowUndoBlocked { notice = "Your workflow Undo is saved on this device. Its service needs an update before it can sync." }
         if headingBlocked, syncSignInWorkspace == nil { notice = "Your heading changes are saved on this device. This service needs heading support before they can sync." }
         pruneAutoMergeAttempts()
-        if !accessBlocked && !headingBlocked && !workflowUndoBlocked && !workflowUndoRefused && !hadConflict {notice = widgetActionStatus}
+        let refusedHead = snapshot.pending.first.map { refusedMutations.contains($0.id) } ?? false
+        if !accessBlocked && !headingBlocked && !workflowUndoBlocked && !workflowUndoRefused && !hadConflict && !refusedHead {notice = widgetActionStatus}
+        if refusedHead && !hadConflict { notice = SendRefusal.notice(refused: snapshot.pending.filter { refusedMutations.contains($0.id) }.count, reason: refusalReason) }
         // A blocked head waits for its merge or access change, not an immediate busy retry loop.
-        if !snapshot.pending.isEmpty && !accessBlocked && !headingBlocked && !workflowUndoBlocked && syncConflict==nil && focusSyncConflict==nil {Task {await self.syncAutomatically()}}
+        if !snapshot.pending.isEmpty && !accessBlocked && !headingBlocked && !workflowUndoBlocked && !refusedHead && syncConflict==nil && focusSyncConflict==nil {Task {await self.syncAutomatically()}}
     }
     /// Only fill missing remote rows after a successful fetch. Existing synchronized choices win.
     /// Child rows in a signed-out workspace: its JSON subtasks become task rows once, the way Migration B converts

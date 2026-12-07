@@ -2102,3 +2102,17 @@ extension ProjectOrganization {
         }
     }
 }
+
+extension ProjectOrganization {
+    /// Tasks of one project, each parent before its subtasks (otherwise original order). The server refuses to move a
+    /// subtask out of its parent's project, and a parent's move already carries its subtasks.
+    static func parentsFirst(_ tasks: [Record]) -> [Record] {
+        let byID = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func depth(_ task: Record) -> Int {
+            var level = 0, current = task, seen = Set<String>()
+            while seen.insert(current.id).inserted, let parent = byID[current.string("parent_id")] { level += 1; current = parent }
+            return level
+        }
+        return tasks.enumerated().sorted { (depth($0.element), $0.offset) < (depth($1.element), $1.offset) }.map(\.element)
+    }
+}

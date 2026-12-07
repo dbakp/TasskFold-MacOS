@@ -449,3 +449,27 @@ enum ActivityIncrement {
         held.filter { (TaskActivity.integer($0["sequence"]) ?? .max) <= floor }
     }
 }
+
+/// A queued change the server refuses for a reason retrying cannot fix (a constraint, a missing parent) must never
+/// hold back the read that shows server data. The refused change stays queued and the user is told about it.
+enum SendRefusal {
+    /// True for a plain server refusal. Conflicts, sign-in, transport and cancellation have their own handling.
+    static func isRefusal(_ error: Error) -> Bool {
+        if error is CancellationError || error is AccountSessionAuthorizationRequired || error is SavedTaskWriteUnconfirmed || error is TeamTaskReviewRequired { return false }
+        guard error is AppFailure, (error as NSError).domain != NSURLErrorDomain else { return false }
+        let text = error.localizedDescription
+        return !text.contains("TASKFOLD_CONFLICT:") && !text.contains("TASKFOLD_FOCUS_CONFLICT:")
+    }
+    /// Moves a refused head behind the others so independent changes still reach the server. Changes to the same record
+    /// keep their order, and a head already refused this round stays put.
+    static func rotated(_ pending: [Mutation], refused: Set<UUID>) -> [Mutation]? {
+        guard let head = pending.first, pending.count > 1, refused.contains(head.id),
+              pending.dropFirst().contains(where: { !refused.contains($0.id) }),
+              !pending.dropFirst().contains(where: { $0.table == head.table && $0.recordID.lowercased() == head.recordID.lowercased() }) else { return nil }
+        return Array(pending.dropFirst()) + [head]
+    }
+    static func notice(refused: Int, reason: String) -> String {
+        let noun = refused == 1 ? "1 saved change" : "\(refused) saved changes"
+        return "\(noun) couldn’t be applied by the server and \(refused == 1 ? "stays" : "stay") on this device (\(reason)). Everything else is up to date."
+    }
+}
