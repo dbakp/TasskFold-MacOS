@@ -1,0 +1,1201 @@
+{
+ "boundary": {
+  "account": "347a9a98-52b5-45c9-8b01-d1a949baaee6",
+  "native_team_reads_enabled": true,
+  "personal_task_types_protocol": 1,
+  "personal_workflow_undo_bulk_protocol": 1,
+  "personal_workflow_undo_protocol": 1,
+  "projects": [
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "066d193e-058f-537e-a9ba-27ae1cc5e58e",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "07700e51-a605-53be-902f-f5fd26ce3470",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "0d2c0c67-e1b1-5b6f-a37f-12e1a1e40fd3",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "10545b2c-74a2-5729-960e-7dcea5838dc2",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "1b806680-d189-4384-868d-6814c90f07b2",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "21047b62-6676-5a8b-93bd-3a55496a66a0",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "29e7969f-28d3-5627-b7e7-f996807eaaa5",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "2d07228c-0a85-59cb-8834-4383ad4165c8",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "4988e011-024e-57a1-90da-b2bc5ef3c1d1",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "4bb0c43b-7ed3-58dd-a9aa-e3033cdcbc8e",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "52c28cd5-3bc2-5530-ba96-2d0119df2f5f",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "672fc1dc-f2f1-5878-a58a-ca6df8a337d3",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "68704255-d4cc-5f6c-8329-979c86d7b89d",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "8200506e-5958-449f-a8a8-099a41ed614f",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "8324ebab-c773-464b-a30a-8bb53502099c",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "848ea76a-06d7-4a9d-b17d-efa12cff209b",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "85356c79-93f6-541d-8209-eae9632aa28c",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "865d6b23-1445-4c0d-ab8a-60a40c3e564a",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "870a6adc-7760-563a-8917-84b36e9af58a",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "87eb0286-3beb-515a-80de-f79f3c36448e",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "9a76d78f-f9a3-5806-91a5-1c3b064935ca",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "9d3a1fa3-2257-4cbf-a53e-044608fcd2dc",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "a939fbd5-bbfe-5bcb-814e-45a856929d74",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "ae8e0291-80b7-500d-b2c4-fa365486b754",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "b7929068-d853-52df-8ed1-2a779053e186",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "b7b6bc4a-24ad-5a96-bd46-6f3a72f527ad",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "d34f3154-632a-50e7-9b10-85ece37223c7",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "d94ef8ef-c60b-597a-ae5b-1d08b2676865",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "e9b49ab6-4c5c-4a57-ad2b-4af1aa09691b",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "efdb6214-11d9-50ff-b79f-8ec4337f0b62",
+    "role": "owner",
+    "team_id": null
+   },
+   {
+    "archived": false,
+    "can_send_tasks": true,
+    "id": "f07f71cb-4f55-56a9-9e85-05272274060d",
+    "role": "owner",
+    "team_id": null
+   }
+  ],
+  "setup_paused": false,
+  "task_type_lifecycle_protocol": 1,
+  "task_types_protocol": 0,
+  "teams": [],
+  "token": "fce2a9ecf7cb799988ab6bf08f21f76c49c204d072db2ce47751cef70177818c",
+  "workspace_boundary_protocol": 1
+ },
+ "projects": [
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "066d193e-058f-537e-a9ba-27ae1cc5e58e",
+   "is_archived": false,
+   "name": "Proj 17",
+   "order_index": 16,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 16,
+     "id": "p17",
+     "is_archived": false,
+     "name": "Proj 17",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "07700e51-a605-53be-902f-f5fd26ce3470",
+   "is_archived": false,
+   "name": "Proj 19",
+   "order_index": 18,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 18,
+     "id": "p19",
+     "is_archived": false,
+     "name": "Proj 19",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "0d2c0c67-e1b1-5b6f-a37f-12e1a1e40fd3",
+   "is_archived": false,
+   "name": "Proj 23",
+   "order_index": 22,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 22,
+     "id": "p23",
+     "is_archived": false,
+     "name": "Proj 23",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#ff9933",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "10545b2c-74a2-5729-960e-7dcea5838dc2",
+   "is_archived": false,
+   "name": "Proj 1",
+   "order_index": 0,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 0,
+     "color": "orange",
+     "id": "p1",
+     "is_archived": false,
+     "name": "Proj 1",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#123456",
+   "created_at": "2026-12-07T08:51:33.746238+00:00",
+   "description": null,
+   "id": "1b806680-d189-4384-868d-6814c90f07b2",
+   "is_archived": false,
+   "name": "Manual 2",
+   "order_index": 0,
+   "parent_id": null,
+   "source_metadata": {},
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "21047b62-6676-5a8b-93bd-3a55496a66a0",
+   "is_archived": false,
+   "name": "Proj 4",
+   "order_index": 3,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 3,
+     "id": "p4",
+     "is_archived": false,
+     "name": "Proj 4",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#6accbc",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "29e7969f-28d3-5627-b7e7-f996807eaaa5",
+   "is_archived": false,
+   "name": "Proj 2",
+   "order_index": 1,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 1,
+     "color": "mint_green",
+     "id": "p2",
+     "is_archived": false,
+     "name": "Proj 2",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "2d07228c-0a85-59cb-8834-4383ad4165c8",
+   "is_archived": false,
+   "name": "Proj 6",
+   "order_index": 5,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 5,
+     "id": "p6",
+     "is_archived": false,
+     "name": "Proj 6",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "4988e011-024e-57a1-90da-b2bc5ef3c1d1",
+   "is_archived": false,
+   "name": "Proj 18",
+   "order_index": 17,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 17,
+     "id": "p18",
+     "is_archived": false,
+     "name": "Proj 18",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "4bb0c43b-7ed3-58dd-a9aa-e3033cdcbc8e",
+   "is_archived": false,
+   "name": "Proj 11",
+   "order_index": 10,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 10,
+     "id": "p11",
+     "is_archived": false,
+     "name": "Proj 11",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#b8256f",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "52c28cd5-3bc2-5530-ba96-2d0119df2f5f",
+   "is_archived": false,
+   "name": "Proj 0",
+   "order_index": -1,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": -1,
+     "color": "berry_red",
+     "id": "p0",
+     "is_archived": false,
+     "name": "Proj 0",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#4073ff",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "672fc1dc-f2f1-5878-a58a-ca6df8a337d3",
+   "is_archived": false,
+   "name": "Proj 3",
+   "order_index": 2,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 2,
+     "color": "blue",
+     "id": "p3",
+     "is_archived": false,
+     "name": "Proj 3",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "68704255-d4cc-5f6c-8329-979c86d7b89d",
+   "is_archived": false,
+   "name": "Proj 12",
+   "order_index": 11,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 11,
+     "id": "p12",
+     "is_archived": false,
+     "name": "Proj 12",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#123456",
+   "created_at": "2026-12-07T08:51:33.794889+00:00",
+   "description": null,
+   "id": "8200506e-5958-449f-a8a8-099a41ed614f",
+   "is_archived": false,
+   "name": "Manual 6",
+   "order_index": 0,
+   "parent_id": null,
+   "source_metadata": {},
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#123456",
+   "created_at": "2026-12-07T08:51:33.72969+00:00",
+   "description": null,
+   "id": "8324ebab-c773-464b-a30a-8bb53502099c",
+   "is_archived": false,
+   "name": "Manual 1",
+   "order_index": 0,
+   "parent_id": null,
+   "source_metadata": {},
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#123456",
+   "created_at": "2026-12-07T08:51:33.806446+00:00",
+   "description": null,
+   "id": "848ea76a-06d7-4a9d-b17d-efa12cff209b",
+   "is_archived": false,
+   "name": "Manual 7",
+   "order_index": 0,
+   "parent_id": null,
+   "source_metadata": {},
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "85356c79-93f6-541d-8209-eae9632aa28c",
+   "is_archived": false,
+   "name": "Proj 22",
+   "order_index": 21,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 21,
+     "id": "p22",
+     "is_archived": false,
+     "name": "Proj 22",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#123456",
+   "created_at": "2026-12-07T08:51:33.758373+00:00",
+   "description": null,
+   "id": "865d6b23-1445-4c0d-ab8a-60a40c3e564a",
+   "is_archived": false,
+   "name": "Manual 3",
+   "order_index": 0,
+   "parent_id": null,
+   "source_metadata": {},
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "870a6adc-7760-563a-8917-84b36e9af58a",
+   "is_archived": false,
+   "name": "Proj 8",
+   "order_index": 7,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 7,
+     "id": "p8",
+     "is_archived": false,
+     "name": "Proj 8",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "87eb0286-3beb-515a-80de-f79f3c36448e",
+   "is_archived": false,
+   "name": "Proj 16",
+   "order_index": 15,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 15,
+     "id": "p16",
+     "is_archived": false,
+     "name": "Proj 16",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "9a76d78f-f9a3-5806-91a5-1c3b064935ca",
+   "is_archived": false,
+   "name": "Proj 5",
+   "order_index": 4,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 4,
+     "id": "p5",
+     "is_archived": false,
+     "name": "Proj 5",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#123456",
+   "created_at": "2026-12-07T08:51:33.770543+00:00",
+   "description": null,
+   "id": "9d3a1fa3-2257-4cbf-a53e-044608fcd2dc",
+   "is_archived": false,
+   "name": "Manual 4",
+   "order_index": 0,
+   "parent_id": null,
+   "source_metadata": {},
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "a939fbd5-bbfe-5bcb-814e-45a856929d74",
+   "is_archived": false,
+   "name": "Proj 15",
+   "order_index": 14,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 14,
+     "id": "p15",
+     "is_archived": false,
+     "name": "Proj 15",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "ae8e0291-80b7-500d-b2c4-fa365486b754",
+   "is_archived": false,
+   "name": "Proj 7",
+   "order_index": 6,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 6,
+     "id": "p7",
+     "is_archived": false,
+     "name": "Proj 7",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "b7929068-d853-52df-8ed1-2a779053e186",
+   "is_archived": false,
+   "name": "Proj 13",
+   "order_index": 12,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 12,
+     "id": "p13",
+     "is_archived": false,
+     "name": "Proj 13",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "b7b6bc4a-24ad-5a96-bd46-6f3a72f527ad",
+   "is_archived": false,
+   "name": "Proj 10",
+   "order_index": 9,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 9,
+     "id": "p10",
+     "is_archived": false,
+     "name": "Proj 10",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "d34f3154-632a-50e7-9b10-85ece37223c7",
+   "is_archived": false,
+   "name": "Proj 14",
+   "order_index": 13,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 13,
+     "id": "p14",
+     "is_archived": false,
+     "name": "Proj 14",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "d94ef8ef-c60b-597a-ae5b-1d08b2676865",
+   "is_archived": false,
+   "name": "Proj 20",
+   "order_index": 19,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 19,
+     "id": "p20",
+     "is_archived": false,
+     "name": "Proj 20",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#123456",
+   "created_at": "2026-12-07T08:51:33.783775+00:00",
+   "description": null,
+   "id": "e9b49ab6-4c5c-4a57-ad2b-4af1aa09691b",
+   "is_archived": false,
+   "name": "Manual 5",
+   "order_index": 0,
+   "parent_id": null,
+   "source_metadata": {},
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "efdb6214-11d9-50ff-b79f-8ec4337f0b62",
+   "is_archived": false,
+   "name": "Proj 21",
+   "order_index": 20,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 20,
+     "id": "p21",
+     "is_archived": false,
+     "name": "Proj 21",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "ancestor_archived": false,
+   "color": "#808080",
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "description": "",
+   "id": "f07f71cb-4f55-56a9-9e85-05272274060d",
+   "is_archived": false,
+   "name": "Proj 9",
+   "order_index": 8,
+   "parent_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 8,
+     "id": "p9",
+     "is_archived": false,
+     "name": "Proj 9",
+     "view_style": "list"
+    },
+    "provider": "todoist"
+   },
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  }
+ ],
+ "sections": [
+  {
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "id": "1131f5b8-7b9a-5ca6-a159-885f0199aa3d",
+   "name": "Sec B",
+   "order_index": 2,
+   "project_id": "10545b2c-74a2-5729-960e-7dcea5838dc2",
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  },
+  {
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "id": "d300bab9-12f3-5fc3-b062-8c0479dacb16",
+   "name": "Sec A",
+   "order_index": 1,
+   "project_id": "52c28cd5-3bc2-5530-ba96-2d0119df2f5f",
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6"
+  }
+ ],
+ "tasks": [
+  {
+   "assigned_to": null,
+   "attachments": [],
+   "child_order": null,
+   "comments": [],
+   "completed": false,
+   "completed_at": null,
+   "completion_version": 0,
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "deadline_date": null,
+   "description": "",
+   "due_date": null,
+   "due_time": null,
+   "duration_minutes": null,
+   "id": "702c9e68-abf4-5c1b-a2b4-5498afeec97f",
+   "is_heading": null,
+   "is_recurring": false,
+   "labels": [],
+   "notification_sent_at": null,
+   "parent_id": null,
+   "priority": 4,
+   "project_id": null,
+   "recurrence_end_date": null,
+   "recurrence_parent_id": null,
+   "recurrence_pattern": null,
+   "reminder_specs": [],
+   "reminders": [],
+   "scheduled_at": null,
+   "section_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "content": "Inbox",
+     "id": "t6",
+     "project_id": "inbox"
+    },
+    "provider": "todoist"
+   },
+   "task_generation": "d76debbf-15a9-402c-b834-cd4571bccce7",
+   "time_zone": null,
+   "title": "Inbox",
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6",
+   "waiting_on": null
+  },
+  {
+   "assigned_to": null,
+   "attachments": [],
+   "child_order": 1,
+   "comments": [],
+   "completed": false,
+   "completed_at": null,
+   "completion_version": 0,
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "deadline_date": null,
+   "description": "",
+   "due_date": "2026-12-13",
+   "due_time": null,
+   "duration_minutes": null,
+   "id": "924a4541-8187-5e8a-ac6e-31c59d78d432",
+   "is_heading": null,
+   "is_recurring": false,
+   "labels": [],
+   "notification_sent_at": null,
+   "parent_id": "dd37262d-cf87-5737-a453-730d761de204",
+   "priority": 4,
+   "project_id": "52c28cd5-3bc2-5530-ba96-2d0119df2f5f",
+   "recurrence_end_date": null,
+   "recurrence_parent_id": null,
+   "recurrence_pattern": null,
+   "reminder_specs": [],
+   "reminders": [],
+   "scheduled_at": null,
+   "section_id": "d300bab9-12f3-5fc3-b062-8c0479dacb16",
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 1,
+     "content": "Child",
+     "due": {
+      "date": "2026-12-13"
+     },
+     "id": "t4",
+     "parent_id": "t1",
+     "project_id": "p0",
+     "section_id": "s0"
+    },
+    "provider": "todoist"
+   },
+   "task_generation": "dc017b09-a851-4eee-9eed-655669c79f26",
+   "time_zone": null,
+   "title": "Child",
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6",
+   "waiting_on": null
+  },
+  {
+   "assigned_to": null,
+   "attachments": [],
+   "child_order": null,
+   "comments": [],
+   "completed": false,
+   "completed_at": null,
+   "completion_version": 0,
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "deadline_date": null,
+   "description": "",
+   "due_date": "2026-12-12",
+   "due_time": null,
+   "duration_minutes": null,
+   "id": "c09951d3-9749-50be-b481-4fede5e0b599",
+   "is_heading": null,
+   "is_recurring": true,
+   "labels": [],
+   "notification_sent_at": null,
+   "parent_id": null,
+   "priority": 4,
+   "project_id": "10545b2c-74a2-5729-960e-7dcea5838dc2",
+   "recurrence_end_date": null,
+   "recurrence_parent_id": null,
+   "recurrence_pattern": {
+    "interval": 1,
+    "type": "weekly"
+   },
+   "reminder_specs": [],
+   "reminders": [],
+   "scheduled_at": null,
+   "section_id": "1131f5b8-7b9a-5ca6-a159-885f0199aa3d",
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "content": "Recurring",
+     "due": {
+      "date": "2026-12-12",
+      "is_recurring": true,
+      "string": "every week"
+     },
+     "id": "t3",
+     "priority": 1,
+     "project_id": "p1",
+     "section_id": "s1"
+    },
+    "provider": "todoist"
+   },
+   "task_generation": "4ae22d9d-c145-4e28-aaff-031527536780",
+   "time_zone": null,
+   "title": "Recurring",
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6",
+   "waiting_on": null
+  },
+  {
+   "assigned_to": null,
+   "attachments": [],
+   "child_order": 1,
+   "comments": [],
+   "completed": false,
+   "completed_at": null,
+   "completion_version": 0,
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "deadline_date": null,
+   "description": "",
+   "due_date": null,
+   "due_time": null,
+   "duration_minutes": null,
+   "id": "d55e662e-b992-5953-be79-12647a8520e5",
+   "is_heading": null,
+   "is_recurring": false,
+   "labels": [],
+   "notification_sent_at": null,
+   "parent_id": "924a4541-8187-5e8a-ac6e-31c59d78d432",
+   "priority": 4,
+   "project_id": "52c28cd5-3bc2-5530-ba96-2d0119df2f5f",
+   "recurrence_end_date": null,
+   "recurrence_parent_id": null,
+   "recurrence_pattern": null,
+   "reminder_specs": [],
+   "reminders": [],
+   "scheduled_at": null,
+   "section_id": "d300bab9-12f3-5fc3-b062-8c0479dacb16",
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "child_order": 1,
+     "content": "Grandchild",
+     "id": "t5",
+     "parent_id": "t4",
+     "project_id": "p0",
+     "section_id": "s0"
+    },
+    "provider": "todoist"
+   },
+   "task_generation": "ad6e26b0-bbec-4b33-9bad-f48ca4d102aa",
+   "time_zone": null,
+   "title": "Grandchild",
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6",
+   "waiting_on": null
+  },
+  {
+   "assigned_to": null,
+   "attachments": [],
+   "child_order": null,
+   "comments": [],
+   "completed": false,
+   "completed_at": null,
+   "completion_version": 0,
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "deadline_date": null,
+   "description": "",
+   "due_date": "2026-12-10",
+   "due_time": null,
+   "duration_minutes": null,
+   "id": "dd37262d-cf87-5737-a453-730d761de204",
+   "is_heading": null,
+   "is_recurring": false,
+   "labels": [],
+   "notification_sent_at": null,
+   "parent_id": null,
+   "priority": 1,
+   "project_id": "52c28cd5-3bc2-5530-ba96-2d0119df2f5f",
+   "recurrence_end_date": null,
+   "recurrence_parent_id": null,
+   "recurrence_pattern": null,
+   "reminder_specs": [],
+   "reminders": [],
+   "scheduled_at": null,
+   "section_id": "d300bab9-12f3-5fc3-b062-8c0479dacb16",
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "content": "Dated",
+     "due": {
+      "date": "2026-12-10"
+     },
+     "id": "t1",
+     "priority": 4,
+     "project_id": "p0",
+     "section_id": "s0"
+    },
+    "provider": "todoist"
+   },
+   "task_generation": "1a07b044-02ac-4767-adee-5bcfa585815a",
+   "time_zone": null,
+   "title": "Dated",
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6",
+   "waiting_on": null
+  },
+  {
+   "assigned_to": null,
+   "attachments": [],
+   "child_order": null,
+   "comments": [],
+   "completed": false,
+   "completed_at": null,
+   "completion_version": 0,
+   "created_at": "2026-12-07T08:51:34.030974+00:00",
+   "deadline_date": null,
+   "description": "",
+   "due_date": "2026-12-11",
+   "due_time": "10:30:00",
+   "duration_minutes": null,
+   "id": "f4859187-b8b8-5518-b75f-4770d29fc83e",
+   "is_heading": null,
+   "is_recurring": false,
+   "labels": [
+    "home"
+   ],
+   "notification_sent_at": null,
+   "parent_id": null,
+   "priority": 3,
+   "project_id": "52c28cd5-3bc2-5530-ba96-2d0119df2f5f",
+   "recurrence_end_date": null,
+   "recurrence_parent_id": null,
+   "recurrence_pattern": null,
+   "reminder_specs": [],
+   "reminders": [],
+   "scheduled_at": "2026-12-11T09:30:00+00:00",
+   "section_id": null,
+   "source_metadata": {
+    "account": "acct-1",
+    "original": {
+     "content": "Timed",
+     "due": {
+      "date": "2026-12-11T09:30:00Z",
+      "timezone": "Europe/Copenhagen"
+     },
+     "id": "t2",
+     "labels": [
+      "home"
+     ],
+     "priority": 2,
+     "project_id": "p0"
+    },
+    "provider": "todoist"
+   },
+   "task_generation": "cb891d24-f611-400e-b03f-b4b3b960614d",
+   "time_zone": "Europe/Copenhagen",
+   "title": "Timed",
+   "user_id": "347a9a98-52b5-45c9-8b01-d1a949baaee6",
+   "waiting_on": null
+  }
+ ]
+}
