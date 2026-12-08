@@ -158,6 +158,8 @@ final class Workspace {
     var settingsTab = SettingsTab.general
     /// Debug preview only: shows the signed-in account actions without a session, for screenshots.
     var previewsAccount = false
+    /// Debug preview only: a fixture profile for the sidebar row (see `ProfilePreview`).
+    var previewProfile: ProfilePreview?
     var signInRequested = false
     @ObservationIgnored private weak var finderReturnResponder: NSResponder?
     @ObservationIgnored private var finderReturnSelection: NSRange?

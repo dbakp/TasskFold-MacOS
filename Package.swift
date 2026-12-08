@@ -46,6 +46,11 @@ let package = Package(
             path: "Taskfold/Views",
             sources: ["BoardEdgeScroll.swift"]
         ),
-        .testTarget(name: "TaskfoldCoreTests", dependencies: ["TaskfoldCore", "BoardEdgeScrollModel", "WidgetModel", "QuickAddShortcutModel", "InspectorTextSaveModel", "MCPProtocolModel", "AgentTextModel"], path: "TaskfoldTests", resources: [.copy("Fixtures")])
+        .target(
+            name: "ProfileInitialsModel",
+            path: "Taskfold/Views",
+            sources: ["ProfileInitials.swift"]
+        ),
+        .testTarget(name: "TaskfoldCoreTests", dependencies: ["TaskfoldCore", "BoardEdgeScrollModel", "ProfileInitialsModel", "WidgetModel", "QuickAddShortcutModel", "InspectorTextSaveModel", "MCPProtocolModel", "AgentTextModel"], path: "TaskfoldTests", resources: [.copy("Fixtures")])
     ]
 )
