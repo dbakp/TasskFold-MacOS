@@ -587,6 +587,7 @@ struct AccountMenu: View {
                 let identity = preview.map { Record(["user_id": .string("preview"), "display_name": .string($0.name), "avatar_url": .string($0.photoURL)]) } ?? store.accountIdentity
                 ProfileRow(person: identity, email: email, preloaded: preview?.photo, hasIssue: issue != nil, didLoad: { photoLoaded = $0 })
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(spokenLabel(name: name, email: email, issue: issue)) // one control with one spoken label, not one menu button per text line
             }
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: compact, vertical: false)

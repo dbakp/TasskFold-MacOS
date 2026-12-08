@@ -118,19 +118,20 @@ extension TaskfoldMacUITests {
             return app
         }
         let initials = launch(photo: nil)
-        let menu = initials.menuButtons["accountMenu"]
+        let menu = initials.menuButtons["accountMenu"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 15), initials.debugDescription)
-        XCTAssertTrue(menu.label.contains("Ada Lovelace"), menu.label)
-        XCTAssertTrue(menu.label.contains("ada.lovelace@example.com"), menu.label)
+        // macOS exposes a menu button's spoken name as its title, not its label.
+        XCTAssertTrue(menu.title.contains("Ada Lovelace"), menu.debugDescription)
+        XCTAssertTrue(menu.title.contains("ada.lovelace@example.com"), menu.title)
         XCTAssertEqual(menu.value as? String, "Initials AL")
-        let tools = initials.menuButtons["sidebarTools"]
+        let tools = initials.menuButtons["sidebarTools"].firstMatch
         XCTAssertTrue(tools.exists, "The tools menu stays on the profile row")
         XCTAssertEqual(menu.frame.midY, tools.frame.midY, accuracy: 3, "Both controls are centred on the row")
         XCTAssertLessThan(menu.frame.maxX, tools.frame.minX + 1, "The account menu does not run under the tools menu")
         initials.terminate()
         if let photo = ProcessInfo.processInfo.environment["TASKFOLD_PROFILE_FIXTURE_PHOTO"] {
             let withPhoto = launch(photo: photo)
-            let photoMenu = withPhoto.menuButtons["accountMenu"]
+            let photoMenu = withPhoto.menuButtons["accountMenu"].firstMatch
             XCTAssertTrue(photoMenu.waitForExistence(timeout: 15))
             XCTAssertEqual(photoMenu.value as? String, "Photo")
             withPhoto.terminate()
