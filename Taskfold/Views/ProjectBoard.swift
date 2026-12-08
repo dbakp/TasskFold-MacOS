@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct ProjectColumn: Identifiable {
     /// The drop key: a project group key, a day, `project:<id>` or an overdue list key.
@@ -37,6 +38,7 @@ struct ProjectBoard: View {
                         .frame(width: 280).id(column.id)
                 }
             }.padding(.horizontal, DS.Space.xl).padding(.bottom, DS.Space.m)
+            .background(BoardEdgeScroller(active: workspace.drag.active))
         }.accessibilityIdentifier(identifier)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
             reveal(selectedColumn, using: proxy)
@@ -187,5 +189,45 @@ struct ProjectSectionHeader: View {
             Button(action: add) { Image(systemName: "plus").frame(width: 20, height: 20).contentShape(.rect) }.buttonStyle(.plain).foregroundStyle(DS.Palette.textSecondary)
                 .opacity(hovering ? 1 : 0).help("Add task to \(title)").accessibilityLabel("Add task to \(title)").accessibilityIdentifier("section-add-" + key)
         }.contentShape(.rect).onHover { hovering = $0 }.modifier(DayHeaderDrop(day: key))
+    }
+}
+
+/// Scrolls the enclosing horizontal board while a card is dragged near its left or right edge. SwiftUI drop callbacks stop
+/// firing when the pointer rests, so a timer reads the pointer itself and steps the clip view; it runs only during a drag.
+private struct BoardEdgeScroller: NSViewRepresentable {
+    let active: Bool
+    func makeNSView(context: Context) -> NSView { let view = NSView(); context.coordinator.anchor = view; return view }
+    func updateNSView(_ view: NSView, context: Context) { context.coordinator.anchor = view; context.coordinator.setActive(active) }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.setActive(false) }
+
+    @MainActor final class Coordinator {
+        weak var anchor: NSView?
+        private var timer: Timer?
+        private var last = Date()
+        func setActive(_ on: Bool) {
+            guard on != (timer != nil) else { return }
+            if !on { timer?.invalidate(); timer = nil; return }
+            last = Date()
+            let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.step() } }
+            RunLoop.main.add(timer, forMode: .common) // drags run the loop in event-tracking mode
+            self.timer = timer
+        }
+        private func step() {
+            let now = Date(); let dt = min(0.1, now.timeIntervalSince(last)); last = now
+            // A button-up pointer means the drag ended or was cancelled even if the board has not been told yet.
+            guard NSEvent.pressedMouseButtons & 1 != 0,
+                  let scroll = anchor?.enclosingScrollView, let window = scroll.window, let document = scroll.documentView else { return }
+            let inWindow = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+            let point = scroll.convert(inWindow, from: nil)
+            guard point.y >= 0, point.y <= scroll.bounds.height else { return }
+            let velocity = BoardEdgeScroll.velocity(pointerX: point.x, viewportWidth: scroll.bounds.width)
+            guard velocity != 0 else { return }
+            let clip = scroll.contentView
+            let x = BoardEdgeScroll.offset(clip.bounds.origin.x, adding: velocity * dt, contentWidth: document.frame.width, viewportWidth: clip.bounds.width)
+            guard x != clip.bounds.origin.x else { return }
+            clip.scroll(to: NSPoint(x: x, y: clip.bounds.origin.y))
+            scroll.reflectScrolledClipView(clip)
+        }
     }
 }

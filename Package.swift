@@ -41,6 +41,11 @@ let package = Package(
             path: "Taskfold/Views",
             sources: ["InspectorTextSave.swift"]
         ),
-        .testTarget(name: "TaskfoldCoreTests", dependencies: ["TaskfoldCore", "WidgetModel", "QuickAddShortcutModel", "InspectorTextSaveModel", "MCPProtocolModel", "AgentTextModel"], path: "TaskfoldTests", resources: [.copy("Fixtures")])
+        .target(
+            name: "BoardEdgeScrollModel",
+            path: "Taskfold/Views",
+            sources: ["BoardEdgeScroll.swift"]
+        ),
+        .testTarget(name: "TaskfoldCoreTests", dependencies: ["TaskfoldCore", "BoardEdgeScrollModel", "WidgetModel", "QuickAddShortcutModel", "InspectorTextSaveModel", "MCPProtocolModel", "AgentTextModel"], path: "TaskfoldTests", resources: [.copy("Fixtures")])
     ]
 )
