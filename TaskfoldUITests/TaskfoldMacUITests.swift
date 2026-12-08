@@ -106,6 +106,36 @@ extension TaskfoldMacUITests {
         XCTAssertEqual(XCTWaiter.wait(for: [written], timeout: 15), .completed)
         return file
     }
+    /// The sidebar profile row (seeded fixture profile, no session, no network): name and email beside the avatar, the account menu
+    /// and the tools menu on the same row, with initials when there is no photo and the photo when there is one.
+    @MainActor func testSidebarProfileRowShowsNameEmailAvatarAndMenus() throws {
+        func launch(photo: String?) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments = ["--uitesting", "--preview", "--section=today", "--appearance=light", "-localMode", "YES",
+                                   "--preview-profile-name=Ada Lovelace", "--preview-profile-email=ada.lovelace@example.com"]
+            if let photo { app.launchArguments.append("--preview-profile-photo=" + photo) }
+            app.launch()
+            return app
+        }
+        let initials = launch(photo: nil)
+        let menu = initials.menuButtons["accountMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15), initials.debugDescription)
+        XCTAssertTrue(menu.label.contains("Ada Lovelace"), menu.label)
+        XCTAssertTrue(menu.label.contains("ada.lovelace@example.com"), menu.label)
+        XCTAssertEqual(menu.value as? String, "Initials AL")
+        let tools = initials.menuButtons["sidebarTools"]
+        XCTAssertTrue(tools.exists, "The tools menu stays on the profile row")
+        XCTAssertEqual(menu.frame.midY, tools.frame.midY, accuracy: 3, "Both controls are centred on the row")
+        XCTAssertLessThan(menu.frame.maxX, tools.frame.minX + 1, "The account menu does not run under the tools menu")
+        initials.terminate()
+        if let photo = ProcessInfo.processInfo.environment["TASKFOLD_PROFILE_FIXTURE_PHOTO"] {
+            let withPhoto = launch(photo: photo)
+            let photoMenu = withPhoto.menuButtons["accountMenu"]
+            XCTAssertTrue(photoMenu.waitForExistence(timeout: 15))
+            XCTAssertEqual(photoMenu.value as? String, "Photo")
+            withPhoto.terminate()
+        }
+    }
     @MainActor func testTaskCSVActualSaveOptionsCancelAndColdReturn() throws {
         let app = XCUIApplication(); defer { app.terminate() }; try outputStart(app, longNotes: false)
         let before = try outputTables()

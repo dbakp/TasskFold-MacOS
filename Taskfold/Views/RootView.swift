@@ -287,6 +287,11 @@ struct RootView: View {
         // --section= is applied last (the fixtures below reset navigation to Today while they seed); see the end of this function.
         // The accent for preview launches is set in TaskfoldMacApp.init, before any view reads it.
         if arguments.contains("--preview-account") { workspace.previewsAccount = true }
+        // Sidebar profile row fixture: --preview-profile-name=, --preview-profile-email=, --preview-profile-photo=/local/file.png, --preview-profile-photo-url=https://127.0.0.1:9/x (a URL that fails).
+        if let name = option("preview-profile-name") {
+            workspace.previewProfile = ProfilePreview(name: name, email: option("preview-profile-email") ?? "",
+                photo: option("preview-profile-photo").flatMap { NSImage(contentsOfFile: $0) }, photoURL: option("preview-profile-photo-url") ?? "")
+        }
         if let tab = option("open-settings").flatMap(SettingsTab.init(rawValue:)) {
             workspace.settingsTab = tab
             Task {
@@ -453,8 +458,8 @@ struct RootView: View {
                     }
                 } else if let state = option("capture-sidebar-foot") {
                     // The sidebar foot hosted alone: --capture-sidebar-foot=local.
-                    let host = NSHostingView(rootView: SyncFooter(preview: state).environment(store).environment(workspace).environment(\.controlActiveState, .key).frame(width: 260).background(Color(nsColor: .windowBackgroundColor)))
-                    let size = NSSize(width: 260, height: ceil(host.fittingSize.height))
+                    let host = NSHostingView(rootView: SyncFooter(preview: state).environment(store).environment(workspace).environment(\.controlActiveState, .key).frame(width: option("capture-width").flatMap(Double.init).map { CGFloat($0) } ?? 260).background(Color(nsColor: .windowBackgroundColor)))
+                    let size = NSSize(width: option("capture-width").flatMap(Double.init).map { CGFloat($0) } ?? 260, height: ceil(host.fittingSize.height))
                     host.frame = NSRect(origin: .zero, size: size)
                     let panel = NSWindow(contentRect: NSRect(x: -4000, y: 0, width: size.width, height: size.height), styleMask: [.borderless], backing: .buffered, defer: false)
                     panel.appearance = NSApp.appearance; panel.contentView = host; panel.orderBack(nil)

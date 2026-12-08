@@ -239,25 +239,25 @@ struct TaskDropTarget<Content: View>: View {
     }
 }
 
-/// The sidebar foot. Signed in: the account chip and the tools menu, with no sync text; a problem shows as a dot on the
-/// chip and is explained in its menu. Local mode: a calm "Not synced" card that leads to the sign-in sheet.
+/// The sidebar foot. Signed in: one row with the account (avatar, name, email) filling the width and the tools "···" at its
+/// trailing edge, both centred on the row; a sync problem shows as a dot on the avatar and is explained in the menu.
+/// Local mode: a calm "Not synced" card that leads to the sign-in sheet.
 struct SyncFooter: View {
     @Environment(Store.self) private var store
     @Environment(Workspace.self) private var workspace
     /// Screenshot fixture (`--capture-sidebar-foot=local|signed`); nil in the app.
     var preview: String? = nil
-    private var isLocal: Bool { preview != nil ? preview == "local" : store.localMode }
+    private var isLocal: Bool { workspace.previewProfile != nil ? false : (preview != nil ? preview == "local" : store.localMode) }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if isLocal { LocalSignInCard(preview: preview != nil) }
             else {
                 Divider()
-                HStack(spacing: 8) {
-                    if preview == nil { AccountMenu(compact: true) }
-                    Spacer(minLength: 0)
-                    if preview == nil { SidebarToolsMenu() }
+                HStack(spacing: DS.Space.s) {
+                    AccountMenu()
+                    SidebarToolsMenu()
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.leading, DS.Space.m).padding(.trailing, DS.Space.s).frame(minHeight: 48)
             }
             if preview == nil { TeamAudioRestoreRecoveryButton().buttonStyle(.link).font(.caption).padding(.horizontal, 14).padding(.bottom, 8) }
         }
@@ -347,7 +347,7 @@ struct SidebarToolsMenu: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .tint(DS.Palette.textSecondary).foregroundStyle(DS.Palette.textSecondary)
-        .disabled(!store.signedIn)
+        .disabled(!store.signedIn && workspace.previewProfile == nil)
         .help("Mentions, reviews and other tools")
         .accessibilityLabel(unread > 0 ? "Tools, \(unread) unread mentions" : "Tools")
         .accessibilityIdentifier("sidebarTools")

@@ -556,10 +556,13 @@ struct AccountMenu: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.openSettings) private var openSettings
     @State private var reauthenticate = false
-    /// The sidebar foot shows the initials chip alone.
+    @State private var photoLoaded = false
+    /// Compact shows the round avatar alone; otherwise the full row (avatar, name, email).
     var compact = false
     var body: some View {
         let issue = store.syncIssue
+        let name = workspace.previewProfile?.name ?? store.accountName
+        let email = workspace.previewProfile?.email ?? store.email
         Menu {
             if let issue {
                 Button(issue.detail, systemImage: issue == .offline ? "wifi.slash" : "exclamationmark.circle") {}.disabled(true)
@@ -580,20 +583,28 @@ struct AccountMenu: View {
                 PersonAvatar(person: store.accountIdentity, size: 22).accessibilityHidden(true)
                     .overlay(alignment: .topTrailing) { if issue != nil { SyncIssueDot().offset(x: 3, y: -3) } }
             } else {
-                HStack(spacing: 8) {
-                    PersonAvatar(person: store.accountIdentity, size: 26).accessibilityHidden(true)
-                        .overlay(alignment: .topTrailing) { if issue != nil { SyncIssueDot().offset(x: 3, y: -3) } }
-                    Text(store.accountName).lineLimit(1)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                let preview = workspace.previewProfile
+                let identity = preview.map { Record(["user_id": .string("preview"), "display_name": .string($0.name), "avatar_url": .string($0.photoURL)]) } ?? store.accountIdentity
+                ProfileRow(person: identity, email: email, preloaded: preview?.photo, hasIssue: issue != nil, didLoad: { photoLoaded = $0 })
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .menuStyle(.borderlessButton).menuIndicator(compact ? .hidden : .automatic).fixedSize(horizontal: compact, vertical: false)
-        .padding(.horizontal, compact ? 0 : 14).padding(.vertical, compact ? 0 : 10)
-        .help(issue?.detail ?? store.accountName)
-        .accessibilityIdentifier("accountMenu").accessibilityLabel(store.accountName + ", Account" + (issue.map { ". " + $0.detail } ?? ""))
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize(horizontal: compact, vertical: false)
+        .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
+        .help(issue?.detail ?? name)
+        .accessibilityIdentifier("accountMenu")
+        .accessibilityLabel(spokenLabel(name: name, email: email, issue: issue))
+        .accessibilityValue(photoLoaded || workspace.previewProfile?.photo != nil ? "Photo" : "Initials " + ProfileInitials.make(name: name, email: email))
         .background { SyncSignInButton(trigger: $reauthenticate).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true) }
     }
     private func show(_ tab: SettingsTab) { workspace.settingsTab = tab; openSettings() }
+    private func spokenLabel(name: String, email: String, issue: SyncIssue?) -> String {
+        var label = name
+        if !email.isEmpty && email != name { label += ", " + email }
+        label += ", Account"
+        if let issue { label += ". " + issue.detail }
+        return label
+    }
 }
 
 /// The small badge that marks an account button when sync needs a word.
