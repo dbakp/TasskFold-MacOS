@@ -23,7 +23,12 @@ final class AgentsUITests: XCTestCase {
         while Date() < end { if condition() { return true }; RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
         return condition()
     }
+    /// XCUIElement.screenshot() asks SkyLight which display holds the element (XCElementSnapshot.displayID), and the test runner is a
+    /// background process that has not connected to the WindowServer yet, so that call aborts with CGS_REQUIRE_INIT (did_initialize)
+    /// and xcodebuild reports the test as failed. Touching CoreGraphics once connects the runner first.
+    private static let windowServerConnected: Bool = { _ = CGMainDisplayID(); _ = NSScreen.screens.count; return true }()
     @MainActor private func shot(_ app: XCUIApplication, _ name: String) {
+        _ = Self.windowServerConnected
         let image = XCTAttachment(screenshot: app.windows.firstMatch.screenshot()); image.name = name; image.lifetime = .keepAlways; add(image)
     }
     private func text(_ app: XCUIApplication, _ string: String) -> XCUIElement {
