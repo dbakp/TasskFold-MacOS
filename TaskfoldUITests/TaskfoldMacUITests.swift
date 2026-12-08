@@ -1338,6 +1338,28 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(waitForDisappearance(second, timeout: 5))
     }
 
+    /// Upcoming board: dragging a card to the right edge auto-scrolls the board, so a day that starts off-screen can receive the drop.
+    @MainActor func testUpcomingBoardEdgeAutoScrollReachesOffscreenDay() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture", "--section=upcoming"]; app.launch(); defer { app.terminate() }
+        app.menuButtons["viewOptionsMenu"].click(); app.menuItems["Layout"].hover(); app.menuItems["Board"].click()
+        let board = app.scrollViews["upcomingBoard"]
+        XCTAssertTrue(board.waitForExistence(timeout: 10))
+        let formatter = DateFormatter(); formatter.dateFormat = "yyyy-MM-dd"; formatter.locale = Locale(identifier: "en_US_POSIX")
+        let lastDay = formatter.string(from: Calendar.current.date(byAdding: .day, value: 6, to: Date())!)
+        let lastEnd = app.descendants(matching: .any)["day-end-" + lastDay].firstMatch
+        XCTAssertFalse(lastEnd.exists && lastEnd.isHittable && lastEnd.frame.minX < board.frame.maxX, "The last day starts off-screen before the drag")
+        let card = app.staticTexts["title-drag-fixture-3"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let edge = board.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: board.frame.width - 56, dy: 90))
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click(forDuration: 0.4, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 4)
+        // Releasing at the edge drops onto whichever day the board has scrolled to; the pointer never rested on the last day before scrolling.
+        XCTAssertTrue(app.waitUntil(timeout: 10) { lastEnd.exists && lastEnd.frame.width > 0 && lastEnd.frame.minX < board.frame.maxX }, "Holding at the right edge scrolls the last day into view")
+        Thread.sleep(forTimeInterval: 1.5)
+        let dropped = app.staticTexts["title-drag-fixture-3"], target = app.descendants(matching: .any)["day-end-" + lastDay].firstMatch
+        XCTAssertTrue(dropped.waitForExistence(timeout: 5) && target.exists)
+        XCTAssertTrue(dropped.frame.midX >= target.frame.minX - 1 && dropped.frame.midX <= target.frame.maxX + 1, "The card dropped on the day that was off-screen when the drag began (\(dropped.frame) vs \(target.frame))")
+    }
+
     /// The Calendar view switcher is a native segmented control in the toolbar (Lighter Mac 2), whose segments macOS
     /// reports as radio buttons; the accessibility-size header still uses buttons.
     @MainActor private func calendarModeControl(_ app: XCUIApplication, _ title: String) -> XCUIElement {
