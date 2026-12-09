@@ -3,8 +3,10 @@ import AppKit
 
 /// Shows a task's details where the person is looking (design review mac-task-ui, decisions of 1 December 2026).
 ///
-/// - One task: a 440 pt popover anchored to its row, opened by double-click, Return, ⌘E or the Details button. It is
-///   semitransient: it closes on Esc or a click in the list, not on a click inside it or in a picker it opens.
+/// - One task: a 440 pt popover anchored to its row, opened by a click, double-click, Return, ⌘E or the Details button.
+///   A single click opens it on release and leaves the keyboard with the list; a press that becomes a drag never opens
+///   it and closes one that is open. It is semitransient: it closes on Esc or a click elsewhere in the window, not on
+///   a click inside it, in a picker it opens, or on another task row (the popover moves there instead).
 ///   ⌘↓ and ⌘↑ move it to the next or previous task; ⌘O (or dragging it off) turns it into a floating window.
 /// - Several tasks: a 360 pt batch editor anchored to the toolbar's Details button.
 /// The content is the same `TaskInspectorForm` the inspector pane used, so editing, autosave and undo are unchanged.
@@ -12,6 +14,8 @@ import AppKit
     enum Target: Equatable { case task(String), batch }
     /// What the popover shows now; nil when it is closed.
     private(set) var target: Target?
+    /// Whether the task form takes the keyboard when it appears (not when a click or the selection opened it).
+    private(set) var autofocus = true
     var isShown: Bool { target != nil }
 
     @ObservationIgnored private weak var workspace: Workspace?
@@ -31,12 +35,20 @@ import AppKit
     @ObservationIgnored private var retiring: [NSHostingController<AnyView>] = []
     /// Set while the popover is moved to another row, so the close it implies is not taken for the person's.
     @ObservationIgnored private var replacing = false
+    /// A mouse press on a task row is in progress: it ends in a click (which may open the popover) or a drag.
+    @ObservationIgnored private var pressing = false
+    @ObservationIgnored private var pressTimer: Timer?
+    @ObservationIgnored private var pressOrigin: NSPoint = .zero
+    @ObservationIgnored private var pressMoved = false
+    @ObservationIgnored private var pressRelease: [(_ moved: Bool) -> Void] = []
+    /// The selection changed during a press; the popover follows once the press ends, so a drag never moves it first.
+    @ObservationIgnored private var selectionDeferred = false
 
     init(workspace: Workspace) {
         self.workspace = workspace
         // A double-click anywhere (a board card, a calendar block) points the popover at the place that was clicked.
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            if let window = event.window { MainActor.assumeIsolated { self?.lastClick = (window, event.locationInWindow, Date()) } }
+            if let window = event.window { MainActor.assumeIsolated { self?.lastClick = (window, event.locationInWindow, Date()); self?.holdForRowPress(event) } }
             return event
         }
     }
@@ -44,15 +56,36 @@ import AppKit
     // MARK: Opening
 
     /// The popover for one task, anchored to its row. Already open for the task: the title takes focus again.
-    func show(taskID: String) {
+    /// `focus: false` (a single click) shows it without taking the keyboard from the list.
+    func show(taskID: String, focus: Bool = true) {
         guard let workspace, workspace.taskRecord(taskID) != nil else { return }
-        if target == .task(taskID), popover?.isShown == true { workspace.titleFocusRequest += 1; return }
+        if target == .task(taskID), popover?.isShown == true {
+            if focus { workspace.titleFocusRequest += 1; makePopoverKey() }
+            return
+        }
         let anchor = anchor(forTask: taskID)
         if anchor == nil, popover?.isShown == true, case .task = target {
             // Another task of the same popover (a subtask, "Back"): keep it where it is.
             target = .task(taskID); return
         }
-        present(.task(taskID), at: anchor ?? fallbackAnchor())
+        present(.task(taskID), at: anchor ?? fallbackAnchor(), focus: focus)
+    }
+
+    private func keepKeyboard(in window: NSWindow, responder: NSResponder?) {
+        func restore() {
+            guard let popoverWindow = popover?.contentViewController?.view.window, popoverWindow.isKeyWindow, window.isVisible else { return }
+            window.makeKey()
+            if let responder, window.firstResponder !== responder { window.makeFirstResponder(responder) }
+        }
+        restore()
+        DispatchQueue.main.async { restore() }  // and once more, in case it becomes key on the next turn
+    }
+
+    private func makePopoverKey() {
+        DispatchQueue.main.async { [weak self] in
+            guard let window = self?.popover?.contentViewController?.view.window, !window.isKeyWindow else { return }
+            window.makeKey()
+        }
     }
 
     /// The batch editor for the selection, pointing at the Details button.
@@ -76,6 +109,129 @@ import AppKit
     }
 
     func close() { popover?.performClose(nil) }
+
+    // MARK: Clicks and drags on task rows
+
+    /// A press began on a task row of the AppKit task table (which tracks the press itself until it ends).
+    func rowPressBegan() {
+        pressing = true
+    }
+
+    /// The press ended: `open` is the task a plain single click (no drag, no modifier) landed on.
+    func rowPressEnded(open id: String?) {
+        endPress(moved: pressMoved)
+        if let id, let workspace, workspace.selection == [id] { workspace.open(id, focus: false) }
+        flushDeferredSelection()
+    }
+
+    /// A drag of tasks began: the popover gives way to it.
+    func dragBegan() {
+        if popover != nil { discardPopover() }
+    }
+
+    /// A SwiftUI list's selection changed. When a plain single click on one task changed it, the task's popover opens
+    /// on release, unless the press moves (a drag); the keyboard stays with the list.
+    func listSelectionChanged(_ ids: Set<String>) {
+        guard ids.count == 1, let id = ids.first, let event = NSApp.currentEvent, event.clickCount == 1, Self.isPlain(event) else { return }
+        let open: @MainActor () -> Void = { [weak self] in
+            guard let self, let workspace = self.workspace, workspace.selection == ids else { return }
+            workspace.open(id, focus: false)
+        }
+        switch event.type {
+        case .leftMouseDown: watchPress { moved in if !moved { open() } }
+        case .leftMouseUp: DispatchQueue.main.async { open() }  // the list selected on release: no drag happened
+        default: break
+        }
+    }
+
+    /// Clicks with ⌘, ⇧, ⌥ or ⌃ change the selection or show a menu; only a plain click opens the popover.
+    private static func isPlain(_ event: NSEvent) -> Bool {
+        event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty
+    }
+
+    /// A press on a task row of the window the popover points into must not close it: the click moves the popover to
+    /// that task, or the press becomes a drag, which closes it. The popover stops being semitransient until the press ends.
+    private func holdForRowPress(_ event: NSEvent) {
+        guard let popover, popover.isShown, popover.behavior == .semitransient, let window = event.window, window === parentWindow,
+              let content = window.contentView, let hit = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) else { return }
+        var node: NSView? = hit
+        var table: NSTableView?
+        var control = false
+        while let view = node {
+            if let found = view as? NSTableView { table = found; break }
+            if view is AppKitRowHotspot || view is NSControl { control = true }
+            node = view.superview
+        }
+        guard let table, Self.taskTables.contains(table.accessibilityIdentifier()) else { return }
+        // The AppKit table's own controls (the check, the date, the assignee menu) close the popover, as before.
+        if table is AppKitTaskTableView, control || hit !== table && Self.inHostingView(hit, below: table) { return }
+        guard table.row(at: table.convert(event.locationInWindow, from: nil)) >= 0 else { return }
+        popover.behavior = .applicationDefined
+        watchPress { [weak self, weak popover] _ in
+            guard self != nil, let popover, popover.behavior == .applicationDefined else { return }
+            popover.behavior = .semitransient
+        }
+    }
+
+    private static func inHostingView(_ view: NSView, below table: NSView) -> Bool {
+        var node: NSView? = view
+        while let current = node, current !== table {
+            if String(describing: type(of: current)).hasPrefix("NSHostingView") { return true }
+            node = current.superview
+        }
+        return false
+    }
+
+    /// The task lists a click can open the popover from (the same identifiers `KeyRouter` routes keys for).
+    static let taskTables: Set<String> = ["taskList", "boardTaskList", "calendarTaskList", "layoutCalendarDayList", "somedayList"]
+
+    /// Follows the left button until it is released. Tracking loops (the table's, a drag session's) do not pass the
+    /// release to event monitors, so the button state is read on a timer that also runs while they track.
+    private func watchPress(_ release: @escaping (_ moved: Bool) -> Void) {
+        guard NSEvent.pressedMouseButtons & 1 != 0 || pressTimer != nil else {
+            // Already released (the event was read late): a click, settled after the caller returns.
+            DispatchQueue.main.async { release(false) }
+            return
+        }
+        pressRelease.append(release)
+        guard pressTimer == nil else { return }
+        pressing = true
+        pressMoved = false
+        pressOrigin = NSEvent.mouseLocation
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let location = NSEvent.mouseLocation
+                if !self.pressMoved, hypot(location.x - self.pressOrigin.x, location.y - self.pressOrigin.y) > Self.dragThreshold {
+                    self.pressMoved = true
+                    self.dragBegan()
+                }
+                guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+                self.endPress(moved: self.pressMoved)
+                self.flushDeferredSelection()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pressTimer = timer
+    }
+
+    /// How far the pointer may move during a click; further, and the press is a drag.
+    private static let dragThreshold: CGFloat = 4
+
+    private func endPress(moved: Bool) {
+        pressTimer?.invalidate(); pressTimer = nil
+        pressing = false
+        let release = pressRelease
+        pressRelease = []
+        for body in release { body(moved || pressMoved) }
+        pressMoved = false
+    }
+
+    private func flushDeferredSelection() {
+        guard selectionDeferred else { return }
+        selectionDeferred = false
+        if isShown { selectionChanged() }
+    }
 
     /// Closes the popover and every floating window (the account or workspace changed).
     func closeAll() {
@@ -154,18 +310,20 @@ import AppKit
 
     private struct Anchor { var view: NSView; var rect: NSRect; var edge: NSRectEdge }
 
-    private func present(_ target: Target, at anchor: Anchor) {
+    private func present(_ target: Target, at anchor: Anchor, focus: Bool = true) {
         guard let workspace else { return }
         if let popover, popover.isShown, anchoredView === anchor.view {
             // Same surface (the next row of the same list): move it instead of closing and reopening.
             popover.positioningRect = anchor.rect
+            autofocus = focus
             self.target = target
-            if case .task = target { watchSelection() }
+            if case .task = target { watchSelection(); if focus { makePopoverKey() } }
             return
         }
         discardPopover()
         let host = NSHostingController(rootView: AnyView(TaskDetailPopoverRoot(presenter: self, store: workspace.store, workspace: workspace)))
         host.sizingOptions = [.preferredContentSize]
+        autofocus = focus
         let popover = NSPopover()
         popover.contentViewController = host
         popover.behavior = .semitransient
@@ -177,11 +335,16 @@ import AppKit
         self.target = target
         parentWindow = anchor.view.window
         anchoredView = anchor.view
+        let listResponder = anchor.view.window?.firstResponder
         popover.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.edge)
+        // NSPopover makes itself key when its content can take the keyboard. Opened by a click, give the keyboard back
+        // to the list, so arrows move the selection, Space completes and Esc closes.
+        if !focus, let window = anchor.view.window { keepKeyboard(in: window, responder: listResponder) }
         installMonitors(scrolling: anchor.view.enclosingScrollView)
         watchSelection()
-        // The title takes focus, so the popover is the key window and the row shows the unemphasised selection.
-        DispatchQueue.main.async { if case .task = target { popover.contentViewController?.view.window?.makeKey() } }
+        // The title takes focus, so the popover is the key window and the row shows the unemphasised selection. Opened by a
+        // click, the list keeps the keyboard: arrows move the selection (and the popover with it), Space completes.
+        if focus { DispatchQueue.main.async { if case .task = target { popover.contentViewController?.view.window?.makeKey() } } }
         DispatchQueue.main.async { [weak popover] in
             guard let popover, let frame = popover.contentViewController?.view.window?.contentView?.superview else { return }
             PopoverSurface.apply(to: frame)
@@ -274,11 +437,14 @@ import AppKit
     }
     private func selectionChanged() {
         guard let workspace else { return }
+        // A press on a row is still in progress: wait for it, so a drag never moves the popover before closing it.
+        if pressing { selectionDeferred = true; return }
         let ids = workspace.actionSelection
         switch target {
         case .task(let id)?:
             if ids == [id], workspace.taskRecord(id) != nil { return }
-            if ids.count == 1, let other = ids.first, workspace.taskRecord(other) != nil { show(taskID: other) } else { close() }
+            // The popover follows the selection (arrows, a click) without taking the keyboard from the list.
+            if ids.count == 1, let other = ids.first, workspace.taskRecord(other) != nil { show(taskID: other, focus: false) } else { close() }
         case .batch?:
             if ids.count < 2 { close() }
         case nil: break
@@ -383,6 +549,7 @@ private struct TaskDetailPopoverRoot: View {
         }
         .environment(store).environment(workspace)
         .environment(\.taskDetailPresentation, .popover)
+        .environment(\.taskDetailAutofocus, presenter.autofocus)
         .environment(\.taskDetailMeasure, { measured = $0 })
         .frame(width: batch ? 360 : 440, height: min(max(measured, 200), presenter.heightCap))
         .tint(Color.taskfold)

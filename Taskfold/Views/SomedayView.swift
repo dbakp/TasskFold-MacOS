@@ -72,6 +72,7 @@ struct SomedayView: View {
                 List(selection: Binding(get: { workspace.section == .someday ? workspace.selection : [] }, set: { value in
                     guard workspace.section == .someday else { return }
                     workspace.selection = value
+                    workspace.details.listSelectionChanged(value)  // a click opens the task's details
                 })) {
                     Section {
                         ForEach(shown) { task in

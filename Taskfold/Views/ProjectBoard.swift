@@ -97,7 +97,7 @@ private struct BoardColumn: View {
                 if column.receivesDrops { Button(action: add) { Image(systemName: "plus") }.buttonStyle(.borderless).help("Add task to \(column.title)").accessibilityLabel("Add task to \(column.title)").accessibilityIdentifier("board-add-" + column.sectionID) }
             }.padding(12).modifier(DropHeader(day: column.id, enabled: column.receivesDrops))
             if !collapsed {
-                List(selection: Binding(get: { workspace.selection }, set: { workspace.selection = $0 })) {
+                List(selection: Binding(get: { workspace.selection }, set: { workspace.selection = $0; workspace.details.listSelectionChanged($0) })) {
                     if !overdue.isEmpty {
                         Section {
                             if !overdueCollapsed { rows(overdue) }

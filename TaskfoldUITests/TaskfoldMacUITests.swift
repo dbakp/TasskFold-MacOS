@@ -540,14 +540,20 @@ final class TaskfoldMacUITests: XCTestCase {
     @MainActor func testBulkDeadlineInspectorSetUndoAndRelaunch() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--deadline-fixture"]; app.launch()
         let first = app.textNamed("Prepare launch"), second = app.textNamed("Review copy")
+        // The click opens the first task's popover, which covers the row below; Esc closes it and keeps the selection.
         XCTAssertTrue(first.waitForExistence(timeout: 10)); first.click()
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].firstMatch.waitForExistence(timeout: 5)); closeDetails(app)
+        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["taskTitle"].firstMatch, timeout: 5))
         XCUIElement.perform(withKeyModifiers: [.command]) { second.click() }
         openBatchDeadlines(app)
         XCTAssertTrue(app.buttons["bulkDeadlineApply"].waitForExistence(timeout: 5)); app.buttons["bulkDeadlineApply"].click()
         XCTAssertTrue(app.descendants(matching: .any)["undoConfirmation"].firstMatch.waitForExistence(timeout: 5)); app.descendants(matching: .any)["undoConfirmation"].firstMatch.click()
         app.typeKey("z", modifierFlags: [.command, .shift])
         app.terminate(); app.launchArguments = ["--uitesting", "--section=inbox"]; app.launch()
+        // The click opens the first task's popover, which covers the row below; Esc closes it and keeps the selection.
         XCTAssertTrue(first.waitForExistence(timeout: 10)); first.click()
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].firstMatch.waitForExistence(timeout: 5)); closeDetails(app)
+        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["taskTitle"].firstMatch, timeout: 5))
         XCUIElement.perform(withKeyModifiers: [.command]) { second.click() }
         openBatchDeadlines(app)
         XCTAssertFalse(app.textNamed("No deadline").exists)
@@ -957,9 +963,8 @@ final class TaskfoldMacUITests: XCTestCase {
         for _ in 0..<30 where !last.isHittable { column.swipeUp(velocity: .slow) }
         XCTAssertTrue(last.isHittable); XCTAssertGreaterThanOrEqual(last.frame.minY, column.frame.minY); XCTAssertLessThanOrEqual(last.frame.maxY, column.frame.maxY)
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Saved filter lower card on Mac"; shot.lifetime = .keepAlways; add(shot)
-        last.click()  // a click selects the card; the toolbar's Details button opens its popover
-        let details = app.descendants(matching: .any)["detailsButton"].firstMatch; XCTAssertTrue(details.waitForExistence(timeout: 5)); details.click()
-        XCTAssertTrue(app.textFields["taskTitle"].waitForExistence(timeout: 5), "Details opens the selected card's popover"); XCTAssertEqual(app.textFields["taskTitle"].value as? String, "Workshop task 44")
+        last.click()  // a click selects the card and opens its details popover
+        XCTAssertTrue(app.textFields["taskTitle"].waitForExistence(timeout: 5), "A click opens the card's popover"); XCTAssertEqual(app.textFields["taskTitle"].value as? String, "Workshop task 44")
         app.buttons["Complete Workshop task 44"].click(); XCTAssertTrue(waitForDisappearance(app.buttons["Complete Workshop task 44"], timeout: 5), "The checked row lingers about half a second, then leaves")
         app.terminate(); app.launchArguments = ["--uitesting"]; app.launch(); XCTAssertTrue(view.waitForExistence(timeout: 5)); view.click()
         XCTAssertTrue(column.waitForExistence(timeout: 5)); for _ in 0..<30 where !app.buttons["savedFilterOpen-parity-43"].isHittable { column.swipeUp(velocity: .slow) }
@@ -1499,11 +1504,12 @@ final class TaskfoldMacUITests: XCTestCase {
         let row = app.staticTexts["title-drag-fixture-1"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Fixture rows should appear\n" + app.debugDescription.prefix(6000))
         row.click()
-        XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists, "Clicking a row only selects it; no details open")
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5), "Clicking a row selects it and opens its details popover")
         sleep(2) // Let native selection appearance settle before the visual attachment.
         let contrast = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         contrast.name = "Selected row contrast"; contrast.lifetime = .keepAlways; add(contrast)
         app.typeKey(" ", modifierFlags: [])
+        // The popover opened by a click leaves the keyboard with the list, so Space still completes the row.
         XCTAssertTrue(waitForDisappearance(row, timeout: 5), "Space should complete the selected task and remove it from Today; quick add value: \(String(describing: app.textFields["quickAdd"].value))")
         XCTAssertTrue(app.descendants(matching: .any)["undoConfirmation"].waitForExistence(timeout: 2))
         app.typeKey("z", modifierFlags: .command)
@@ -1636,9 +1642,7 @@ final class TaskfoldMacUITests: XCTestCase {
         sleep(1)
         XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists, "A link click must not select the row: \(opened.value.debugDescription)")
         app.staticTexts["title-link-1"].click()
-        XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists, "A click only selects; details open on Return or double-click")
-        app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5), "Return opens the selected row's details popover")
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5), "A click outside the link opens the row's details popover")
     }
 
     /// Plan Your Day walks overdue and today's tasks; Space completes the current card and the list reflects it.
@@ -1724,13 +1728,98 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["title-drag-fixture-1"].exists, "The list is usable afterwards")
     }
 
+    /// A single click on a task opens its details popover on release; the list keeps the keyboard, modified clicks only
+    /// change the selection, the row's check completes without opening, and a press that becomes a drag never opens it
+    /// (and closes one that is open) while the drag still reorders.
+    @MainActor func testClickOpensDetailsAndDragDoesNot() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture"]; app.launch(); defer { app.terminate() }
+        let first = app.staticTexts["title-drag-fixture-1"], last = app.staticTexts["title-drag-fixture-2"]
+        let title = app.descendants(matching: .any)["taskTitle"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10)); XCTAssertTrue(last.waitForExistence(timeout: 5))
+        XCTAssertLessThan(first.frame.minY, last.frame.minY)
+        XCTAssertFalse(title.exists)
+
+        // A click opens the popover for that task. (When the window is not active yet, the first click only activates
+        // it, as for any table on the Mac; click again then.)
+        first.click()
+        if !title.waitForExistence(timeout: 3) { first.click() }
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "A click opens the details popover")
+        XCTAssertTrue(app.waitUntil { (title.value as? String) == "Today first" }, "The popover shows the clicked task")
+        // The keyboard stays with the list: ↓ moves the selection and the popover follows it.
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(app.waitUntil { (title.value as? String) == "Today last" }, "↓ moves the selection; the popover follows (title: \(String(describing: title.value)); focused: \(app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == 1")).allElementsBoundByIndex.map(\.identifier)))")
+        // A click on another row moves the popover there.
+        first.click()
+        XCTAssertTrue(app.waitUntil { title.exists && (title.value as? String) == "Today first" }, "A click on another row shows that task")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(waitForDisappearance(title, timeout: 5), "Esc closes the popover")
+
+        // A ⌘-click adds to the selection and opens nothing.
+        XCUIElement.perform(withKeyModifiers: .command) { first.click() }
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(title.exists, "A modified click only changes the selection")
+
+        // A drag reorders and opens nothing: "Today last" dropped on the upper edge of "Today first" moves above it.
+        last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .click(forDuration: 0.4, thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(app.waitUntil { last.frame.minY < first.frame.minY }, "The drag reorders (\(last.frame.minY) vs \(first.frame.minY))")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(title.exists, "A drag never opens the details popover")
+
+        // With a popover open on the lower row, dragging the upper row closes it and the drag still lands.
+        first.click()
+        XCTAssertTrue(app.waitUntil { title.exists && (title.value as? String) == "Today first" }, "A click on the lower row opens its popover")
+        last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .click(forDuration: 0.4, thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)), withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(waitForDisappearance(title, timeout: 5), "Starting a drag closes the open popover")
+        XCTAssertTrue(app.waitUntil { last.frame.minY > first.frame.minY }, "The drag still reorders (\(last.frame.minY) vs \(first.frame.minY))")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(title.exists, "The popover stays closed after the drop")
+
+        // The row's check completes the task without opening anything.
+        let check = app.buttons["complete-drag-fixture-2"]
+        XCTAssertTrue(check.waitForExistence(timeout: 5)); check.click()
+        XCTAssertTrue(waitForDisappearance(last, timeout: 5), "The check completes the task")
+        XCTAssertFalse(title.exists, "Clicking the check does not open the popover")
+
+        // A double-click still opens it with the title focused, ready to type.
+        first.doubleClick()
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Double-click opens the details popover")
+        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == 1 AND identifier == 'taskTitle'")).firstMatch
+        XCTAssertTrue(focused.waitForExistence(timeout: 5), "Double-click focuses the title")
+    }
+
+    /// The Upcoming board's cards (a SwiftUI list): a click opens the card's popover, a drag to another day does not.
+    @MainActor func testBoardCardClickOpensDetailsAndDragDoesNot() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture", "--section=upcoming"]; app.launch(); defer { app.terminate() }
+        app.menuButtons["viewOptionsMenu"].click(); app.menuItems["Layout"].hover(); app.menuItems["Board"].click()
+        XCTAssertTrue(app.scrollViews["upcomingBoard"].waitForExistence(timeout: 10))
+        let card = app.staticTexts["title-drag-fixture-3"], title = app.descendants(matching: .any)["taskTitle"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.click()
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "A click on a card opens its details popover")
+        XCTAssertTrue(app.waitUntil { (title.value as? String) == "Tomorrow sample" })
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(waitForDisappearance(title, timeout: 5), "Esc closes the popover")
+        let formatter = DateFormatter(); formatter.dateFormat = "yyyy-MM-dd"; formatter.locale = Locale(identifier: "en_US_POSIX")
+        let later = app.descendants(matching: .any)["day-end-" + formatter.string(from: Calendar.current.date(byAdding: .day, value: 2, to: Date())!)].firstMatch
+        XCTAssertTrue(later.waitForExistence(timeout: 5))
+        let start = card.frame.midX
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click(forDuration: 0.4, thenDragTo: later.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(app.waitUntil(timeout: 8) { card.exists && abs(card.frame.midX - start) > 20 }, "The card moves to the later day")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(title.exists, "A drag never opens the details popover")
+    }
+
     @MainActor func testNavigationPreservesDraftAndSelection() throws {
         let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture"]; app.launch()
         let row = app.staticTexts["title-drag-fixture-1"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists)
         row.click()
-        XCTAssertFalse(app.descendants(matching: .any)["taskTitle"].exists, "A click only selects")
+        XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5), "A click opens the details popover")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(waitForDisappearance(app.descendants(matching: .any)["taskTitle"].firstMatch, timeout: 5), "Esc closes the popover a click opened")
         row.doubleClick()
         XCTAssertTrue(app.descendants(matching: .any)["taskTitle"].waitForExistence(timeout: 5), "Double-click opens the details popover")
         app.typeKey(.escape, modifierFlags: [])
@@ -3272,7 +3361,7 @@ extension TaskfoldMacUITests {
         Set(liveConflictTask(cache, f)?["labels"] as? [String] ?? []) == Set(ids)
     }
 
-    /// A click only selects a task; Return opens its details popover (a 440 pt NSPopover that hosts the same form the inspector pane did).
+    /// Return opens the selected task's details popover (a 440 pt NSPopover that hosts the same form the inspector pane did); a click opens it too.
     @MainActor private func openDetails(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let title = app.descendants(matching: .any)["taskTitle"].firstMatch
         if title.exists { return }

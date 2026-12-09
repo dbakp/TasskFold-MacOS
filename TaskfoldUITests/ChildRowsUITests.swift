@@ -96,7 +96,7 @@ final class ChildRowsUITests: XCTestCase {
         XCTAssertTrue(eventually { last.frame.minY > second.frame.minY }, "Undo restores the order")
     }
 
-    /// Selects a row with a single click only (the details popover stays closed).
+    /// Selects a row with a single click (which also opens its details popover, leaving the keyboard with the list).
     @MainActor private func click(_ app: XCUIApplication, _ id: String, file: StaticString = #filePath, line: UInt = #line) {
         let row = app.staticTexts["title-" + id]
         XCTAssertTrue(row.waitForExistence(timeout: 12), app.debugDescription, file: file, line: line)
@@ -115,11 +115,11 @@ final class ChildRowsUITests: XCTestCase {
         entry.click()
     }
 
-    /// Indent and outdent (⌘] and ⌘[, Task menu) on a selected row (details closed): the task nests under the one above it and comes back.
+    /// Indent and outdent (⌘] and ⌘[, Task menu) on a clicked row: the task nests under the one above it and comes back.
     @MainActor func testIndentAndOutdentWithShortcuts() throws {
         let app = launch(); defer { app.terminate() }
         click(app, catering)
-        XCTAssertFalse(element(app, "taskTitle").exists, "A click only selects")
+        XCTAssertTrue(element(app, "taskTitle").waitForExistence(timeout: 6), "A click selects the row and opens its details")
         taskMenu(app, "Indent Task")
         XCTAssertTrue(eventually { childSummary(app).contains("0 of 6") }, "Indent makes it a subtask of the task above, so the parent counts six\n" + app.debugDescription)
         XCTAssertTrue(eventually { !app.staticTexts["title-" + catering].exists }, "The folded parent hides the new child")
