@@ -554,11 +554,12 @@ final class Workspace {
 
     // MARK: Task actions
 
-    /// Selects a task and shows its details in a popover anchored to its row (double-click, Return, ⌘E).
-    func open(_ id: String) {
+    /// Selects a task and shows its details in a popover anchored to its row. Double-click, Return and ⌘E focus its
+    /// title; a single click (`focus: false`) leaves the keyboard with the list, so arrows, Space and Delete still act on rows.
+    func open(_ id: String, focus: Bool = true) {
         finderTaskID = nil
         selection = [id]
-        details.show(taskID: id)
+        details.show(taskID: id, focus: focus)
     }
 
     /// External links need a list context that agrees with the task being inspected.

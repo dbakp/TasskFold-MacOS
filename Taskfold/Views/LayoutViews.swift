@@ -205,7 +205,7 @@ struct MonthCalendarView: View {
                         return workspace.move(ids, to: DragSlot(day: selectedDay, before: nil))
                     }
             } else {
-                List(selection: Binding(get: { workspace.selection }, set: { workspace.selection = $0 })) {
+                List(selection: Binding(get: { workspace.selection }, set: { workspace.selection = $0; workspace.details.listSelectionChanged($0) })) {
                     ForEach(dayTasks) { task in
                         TaskRowView(task: task, compactDate: true)
                             .modifier(DayDragRow(task: task, day: selectedDay, enabled: canDrag(task), orderProvider: { [(day: selectedDay, ids: dayTasks.map(\.id))] }))

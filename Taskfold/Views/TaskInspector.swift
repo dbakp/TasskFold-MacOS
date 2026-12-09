@@ -8,10 +8,13 @@ import AppKit
 enum TaskDetailPresentation { case popover, window }
 private struct TaskDetailPresentationKey: EnvironmentKey { static let defaultValue: TaskDetailPresentation? = nil }
 private struct TaskDetailMeasureKey: EnvironmentKey { static let defaultValue: ((CGFloat) -> Void)? = nil }
+private struct TaskDetailAutofocusKey: EnvironmentKey { static let defaultValue = true }
 extension EnvironmentValues {
     var taskDetailPresentation: TaskDetailPresentation? { get { self[TaskDetailPresentationKey.self] } set { self[TaskDetailPresentationKey.self] = newValue } }
     /// The popover asks its content how tall it wants to be (scrolling content and the pinned footer, together).
     var taskDetailMeasure: ((CGFloat) -> Void)? { get { self[TaskDetailMeasureKey.self] } set { self[TaskDetailMeasureKey.self] = newValue } }
+    /// False when a click opened the popover: the title waits for a click, Return or a double-click, so the list keeps the keyboard.
+    var taskDetailAutofocus: Bool { get { self[TaskDetailAutofocusKey.self] } set { self[TaskDetailAutofocusKey.self] = newValue } }
 }
 
 struct TaskInspectorForm: View {
@@ -25,6 +28,7 @@ struct TaskInspectorForm: View {
     var admission: TaskEditorAdmission? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.taskDetailPresentation) private var presentation
+    @Environment(\.taskDetailAutofocus) private var autofocus
     @Environment(\.taskDetailMeasure) private var measureDetail
     @State private var contentHeight: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
@@ -814,7 +818,7 @@ struct TaskInspectorForm: View {
             } catch { store.error = error.localizedDescription }
         }
         .quickLookPreview($preview)
-        .onAppear { workspaceBinding = admission?.workspace ?? WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration); editingGeneration = currentGeneration; sourceRoot=admission?.source.root ?? store.record("tasks",id:taskID); if !teamDraftCaptured { teamDraftCaptured = true; if let admission { teamDraft = admission.teamDraft } else { teamDraft = sourceRoot.flatMap { try? store.captureTeamTaskEditor($0) } } }; load();sourceContext=admission?.source ?? TaskEditorSourceContext(record:draft,root:sourceRoot); if recoverySession==nil {do {recoverySession=try store.beginEditorSession(original)} catch {sessionFailure=error.localizedDescription}}; if draft.title.isEmpty { titleFocused = true } else if presentation == .popover { focusTitleAtEnd() } }
+        .onAppear { workspaceBinding = admission?.workspace ?? WorkspaceBinding(account: store.userID, generation: store.workspaceGeneration); editingGeneration = currentGeneration; sourceRoot=admission?.source.root ?? store.record("tasks",id:taskID); if !teamDraftCaptured { teamDraftCaptured = true; if let admission { teamDraft = admission.teamDraft } else { teamDraft = sourceRoot.flatMap { try? store.captureTeamTaskEditor($0) } } }; load();sourceContext=admission?.source ?? TaskEditorSourceContext(record:draft,root:sourceRoot); if recoverySession==nil {do {recoverySession=try store.beginEditorSession(original)} catch {sessionFailure=error.localizedDescription}}; if draft.title.isEmpty { titleFocused = true } else if presentation == .popover, autofocus { focusTitleAtEnd() } }
         .task(id: suggestions?.updates["project_id"]?.text ?? workspace.assignmentProject(draft, contextID: taskID)) { if !isTeamTask { _ = try? await store.refreshProjectMembers(suggestions?.updates["project_id"]?.text ?? workspace.assignmentProject(draft, contextID: taskID)) } }
         .onChange(of: workspace.titleFocusRequest) { _, _ in titleFocused = true }
         .environment(\.inspectorFieldRequest, fieldRequest)

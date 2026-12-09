@@ -184,6 +184,23 @@ final class AppKitDropIndicator: NSView {
 /// The task table: AppKit owns rows, selection, keyboard, type-select, dragging and the context menu.
 final class AppKitTaskTableView: NSTableView {
     weak var coordinator: AppKitTaskList.Coordinator?
+    /// Set when the press being tracked became a drag.
+    var pressDragged = false
+    /// A plain single click on a task row opens its details popover once the button comes up without a drag. The table
+    /// tracks the press inside `super.mouseDown` (selection, drag, double-click), so the outcome is known when it returns.
+    /// The row's own controls (the check, disclosure, date) take their clicks themselves and never get here.
+    override func mouseDown(with event: NSEvent) {
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        let plain = event.clickCount == 1 && event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty
+        let origin = NSEvent.mouseLocation
+        pressDragged = false
+        coordinator?.pressBegan()
+        super.mouseDown(with: event)
+        // A drag session may start after the tracking returns; a button still down or a pointer that travelled is a drag too.
+        let here = NSEvent.mouseLocation
+        let dragged = pressDragged || NSEvent.pressedMouseButtons & 1 != 0 || hypot(here.x - origin.x, here.y - origin.y) > 4
+        coordinator?.pressEnded(clickedRow: plain && !dragged ? row : nil)
+    }
     override func menu(for event: NSEvent) -> NSMenu? {
         let row = row(at: convert(event.locationInWindow, from: nil))
         return coordinator?.menu(forRow: row) ?? super.menu(for: event)
@@ -706,6 +723,16 @@ struct AppKitTaskList: NSViewRepresentable {
             syncingSelection = false
         }
 
+        func pressBegan() { parent?.hosted.workspace.details.rowPressBegan() }
+
+        /// The press ended; `row` is where a plain single click landed (nil for a drag or a modified click).
+        func pressEnded(clickedRow row: Int?) {
+            guard let details = parent?.hosted.workspace.details else { return }
+            var id: String?
+            if let row, owns, isCurrent, lines.indices.contains(row), lines[row].kind == .task { id = lines[row].taskID }
+            details.rowPressEnded(open: id)
+        }
+
         @objc func doubleClicked(_ sender: Any?) {
             guard let table, let parent, table.clickedRow >= 0, lines.indices.contains(table.clickedRow), let id = lines[table.clickedRow].taskID else { return }
             // Double-click means "this task": it is selected alone and its details open.
@@ -784,6 +811,9 @@ struct AppKitTaskList: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
+            // The press is a drag, not a click: the details popover closes and does not open on release.
+            (tableView as? AppKitTaskTableView)?.pressDragged = true
+            parent?.hosted.workspace.details.dragBegan()
             guard let parent, let first = rowIndexes.first, lines.indices.contains(first), let id = lines[first].taskID else { return }
             _ = parent.dragTasks(id)
         }

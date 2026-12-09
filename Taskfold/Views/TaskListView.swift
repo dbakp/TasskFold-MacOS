@@ -383,7 +383,7 @@ struct TaskListView: View {
                         if case .saved(let id) = scope, let view = store.record("saved_views", id: id) { Button("Edit Filter…") { filterEditor = view } }
                     }.padding(DS.Space.xxl).frame(maxWidth: ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity, alignment: .center)
                 }.accessibilityIdentifier("savedFilterError")
-            } else if case .saved = scope, layoutMode == .board { SavedFilterBoard(scope: scope, tasks: boardRows, open: { workspace.selection = [$0.id] }, toggle: { workspace.toggle([$0.id]) }) }
+            } else if case .saved = scope, layoutMode == .board { SavedFilterBoard(scope: scope, tasks: boardRows, open: { workspace.open($0.id, focus: false) }, toggle: { workspace.toggle([$0.id]) }) }
             else if calendarLayout {
                 MonthCalendarView(tasks: calendarTasks, month: $calendarMonth, selectedDay: $calendarDay, identifier: scope == .upcoming ? "upcomingCalendar" : "projectCalendar",
                                   canDrag: canDragReschedule, add: beginCalendarAdd)
@@ -397,6 +397,7 @@ struct TaskListView: View {
             List(selection: Binding(get: { workspace.section.scope == scope ? workspace.selection : [] }, set: { selection in
                 guard workspace.section.scope == scope else { return }
                 workspace.selection = selection
+                workspace.details.listSelectionChanged(selection)  // a click opens the task's details
                 // A click on a row selects it, but key focus could stay in the sidebar, so Space and Return went
                 // nowhere. Selecting in the list makes the list the first responder (mac-r2 L-1).
                 if !selection.isEmpty && !taskListFocused { taskListFocused = true }
