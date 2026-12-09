@@ -9,9 +9,11 @@ import UserNotifications
 struct SettingsView: View {
     @Environment(Store.self) private var store
     @Environment(Workspace.self) private var workspace
-    /// The measured content height of each tab. The window fits the selected tab, up to `maxHeight`, then the tab scrolls.
-    @State private var heights: [SettingsTab: CGFloat] = [:]
-    static let width: CGFloat = 620, maxHeight: CGFloat = 720, minHeight: CGFloat = 240
+    /// One size for every tab, like System Settings. The window used to fit each tab's measured height and animate between
+    /// heights, so its bottom edge moved on every switch, the first visit to a tab resized it again once the tab had been
+    /// measured, and a tab whose content arrived late (Agents, Account) resized it a third time. Now a taller tab scrolls
+    /// inside the pane and a shorter one leaves room below; the strip, the pane's top and the window never move.
+    static let width: CGFloat = 620, paneHeight: CGFloat = 600
     /// Import and Invitations live in Account; the older deep links (`.imports`, `.invitations`) land there.
     private var visibleTab: SettingsTab { workspace.settingsTab.visible }
     private var pendingInvitations: Int {
@@ -24,17 +26,20 @@ struct SettingsView: View {
         ScrollView {
             content().scrollDisabled(true)
                 .frame(width: Self.width)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[tab] = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(width: Self.width)
+        .frame(width: Self.width, height: Self.paneHeight)
+        .accessibilityIdentifier("settingsPane")
     }
     var body: some View {
         @Bindable var workspace = workspace
-        let height = min(Self.maxHeight, max(Self.minHeight, heights[visibleTab] ?? 520))
         VStack(spacing: 0) {
             AccountRemovalRecoveryBanner()
-            SettingsTabStrip(selection: Binding(get: { visibleTab }, set: { workspace.settingsTab = $0 }), badge: [.account: pendingInvitations])
+            // The switch itself is never animated: the new pane replaces the old one in place, with no cross-fade.
+            SettingsTabStrip(selection: Binding(get: { visibleTab }, set: { tab in
+                var instant = Transaction(); instant.disablesAnimations = true
+                withTransaction(instant) { workspace.settingsTab = tab }
+            }), badge: [.account: pendingInvitations])
             Group {
                 switch visibleTab {
                 case .general: pane(.general) { GeneralSettings() }
@@ -45,13 +50,12 @@ struct SettingsView: View {
                 case .privacy: pane(.privacy) { PrivacySettings() }
                 }
             }
-            .frame(height: height)
+            .frame(height: Self.paneHeight)
         }
         .background(SettingsWindowTitle(title: visibleTab.title))
         .frame(width: Self.width)
         // Settings follows the system accent, not the app's crimson; the accent picker's swatches keep their own fills.
         .tint(SystemAccent.color)
-        .animation(.easeInOut(duration: 0.2), value: height)
         #if DEBUG
         .task { await captureSettingsPane() }
         #endif

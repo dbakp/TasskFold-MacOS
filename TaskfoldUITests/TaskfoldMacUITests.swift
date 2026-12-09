@@ -6705,3 +6705,41 @@ extension TaskfoldMacUITests {
         XCTAssertTrue(scheduleHeadline(app).hasPrefix("Proposed: 3 blocks"), "Off again, \(scheduleHeadline(app))")
     }
 }
+
+/// Switching Settings tabs must not move anything: the window keeps one frame, the tab strip and the top of the pane stay
+/// put, while each tab appears and while its content settles. Before this check the window fitted each tab's measured
+/// height and animated between them, so the window bottom and centre-anchored content jumped on every switch.
+final class SettingsLayoutUITests: XCTestCase {
+    override func setUp() { super.setUp(); continueAfterFailure = false }
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+
+    @MainActor func testSwitchingSettingsTabsKeepsTheWindowAndHeaderStill() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--preview", "--preview-account", "--open-settings=general"]
+        app.launch(); defer { app.terminate() }
+        let general = element(app, "settingsTab-general")
+        XCTAssertTrue(general.waitForExistence(timeout: 15), app.debugDescription)
+        let window = app.windows.matching(NSPredicate(format: "title IN %@", ["General", "Reminders", "Appearance", "Agents", "Account", "Privacy"])).firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 5), app.debugDescription)
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5)) // the first tab settles (its async content included)
+        let frame = window.frame, strip = general.frame, pane = element(app, "settingsPane").frame
+        XCTAssertFalse(pane.isEmpty, "The pane is exposed as settingsPane")
+        var report: [String] = []
+        // Every tab, then back again in reverse, so each transition (tall to short and short to tall) is crossed.
+        let order = ["reminders", "appearance", "agents", "account", "privacy", "general", "privacy", "account", "agents", "appearance", "reminders", "general"]
+        for tab in order {
+            element(app, "settingsTab-" + tab).click()
+            // Sample while the switch happens and while the new pane settles (an animated resize took 0.2 s).
+            let end = Date().addingTimeInterval(1.2)
+            var samples: [(CGRect, CGRect, CGRect)] = []
+            while Date() < end { samples.append((window.frame, general.frame, element(app, "settingsPane").frame)) }
+            for (w, s, p) in samples {
+                if abs(w.minX - frame.minX) > 0.5 || abs(w.maxY - frame.maxY) > 0.5 || abs(w.width - frame.width) > 0.5 || abs(w.height - frame.height) > 0.5 { report.append("\(tab): window \(w) ≠ \(frame)") }
+                if abs(s.minY - strip.minY) > 0.5 || abs(s.minX - strip.minX) > 0.5 { report.append("\(tab): tab strip \(s) ≠ \(strip)") }
+                if abs(p.minY - pane.minY) > 0.5 || abs(p.height - pane.height) > 0.5 { report.append("\(tab): pane \(p) ≠ \(pane)") }
+            }
+            print("settings-layout \(tab): \(samples.count) samples, last window \(samples.last.map { "\($0.0)" } ?? "-")")
+        }
+        XCTAssertTrue(report.isEmpty, "Settings moved while switching tabs:\n" + report.prefix(40).joined(separator: "\n"))
+    }
+}
