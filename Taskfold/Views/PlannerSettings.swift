@@ -108,6 +108,9 @@ struct PlannerSettingsView: View {
             }
             #else
             .navigationTitle(title)
+            // Pushed inside Settings: an inline title like every other Settings section, so the bar keeps its height
+            // from one section to the next (it inherited the overview's large title).
+            .navigationBarTitleDisplayMode(embedded ? .inline : .automatic)
             #endif
             .toolbar {
                 if !embedded { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
