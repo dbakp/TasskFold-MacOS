@@ -570,11 +570,14 @@ struct HourlyPlannerView: View {
                 .accessibilityIdentifier("plannerCalendar-"+event.id)
         }
     }
-    @discardableResult private func apply(_ task: Record, fields: [String: JSON], message: String) -> Bool {
+    /// Saves a planner edit and shows its message with Undo. `reveal` scrolls the day to the task's new time: for an edit
+    /// made away from the grid (the scheduling sheet), whose block may land out of view. An edit made on the block itself
+    /// (a drag, a resize, a 15-minute step) keeps the hours where they are, so a drop never scrolls the day.
+    @discardableResult private func apply(_ task: Record, fields: [String: JSON], message: String, reveal: Bool = true) -> Bool {
         let previousHistory = store.undoStack.last?.id
         guard save(task, fields) else { return false }
         var changed = task; for (key, value) in fields { changed[key] = value }
-        if let start = TaskPlanning.start(changed), start >= bounds.start && start < bounds.end {
+        if reveal, let start = TaskPlanning.start(changed), start >= bounds.start && start < bounds.end {
             timelineRequest = max(0, Int(start.timeIntervalSince(bounds.start) / 3600) - 1)
             agendaRequest = changed.id
         }
@@ -586,12 +589,12 @@ struct HourlyPlannerView: View {
     }
     private func shift(_ block: PlannerBlock, minutes: Int) {
         guard minutes != 0 else { return }
-        do { _ = apply(block.task, fields: try TaskPlanner.fields(task: block.task, start: block.start.addingTimeInterval(Double(minutes * 60))), message: "Moved to \(clock(block.start.addingTimeInterval(Double(minutes * 60))))") }
+        do { _ = apply(block.task, fields: try TaskPlanner.fields(task: block.task, start: block.start.addingTimeInterval(Double(minutes * 60))), message: "Moved to \(clock(block.start.addingTimeInterval(Double(minutes * 60))))", reveal: false) }
         catch { self.error = error.localizedDescription }
     }
     private func resize(_ block: PlannerBlock, minutes: Int) {
         guard minutes != 0, let duration = TaskPlanner.resizedMinutes(task: block.task, delta: minutes), duration != block.task.durationMinutes else { return }
-        _ = apply(block.task, fields: ["duration_minutes": .number(Double(duration))], message: "Estimate: \(duration) min")
+        _ = apply(block.task, fields: ["duration_minutes": .number(Double(duration))], message: "Estimate: \(duration) min", reveal: false)
     }
 }
 
