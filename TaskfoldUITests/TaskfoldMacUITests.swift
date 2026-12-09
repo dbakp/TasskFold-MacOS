@@ -670,6 +670,34 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: 5)); report.click(); XCTAssertEqual(estimate.value as? String, "25"); app.buttons["Cancel"].click()
     }
 
+    /// Day view: a block dragged to a new time, or resized by its grip, leaves the hours exactly where they were when the
+    /// mouse was released. (Each drop used to scroll the day so the hour before the block's new start sat at the top.)
+    @MainActor func testHourlyPlannerDropKeepsTheHoursWhereTheyAre() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--planner-fixture"]; app.launch(); defer { app.terminate() }
+        XCTAssertTrue(app.plannerScheduleMenu.waitForExistence(timeout: 10))
+        let block = app.descendants(matching: .any)["plannerBlock-planner-design"].firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 10))
+        let clock = app.staticTexts["plannerClock-12"].firstMatch
+        XCTAssertTrue(clock.waitForExistence(timeout: 5))
+        // Scroll a little first, so the drop is also checked away from the hour the day opens on.
+        app.scrollViews["plannerScroll"].firstMatch.scroll(byDeltaX: 0, deltaY: 30)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(block.isHittable, "The block is still on screen after the small scroll\n" + app.debugDescription)
+        let before = clock.frame.minY
+        let source = block.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.3))
+        source.click(forDuration: 0.1, thenDragTo: source.withOffset(CGVector(dx: 0, dy: 90)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(app.buttons["plannerUndo"].waitForExistence(timeout: 5), "The drag moved the block")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(clock.frame.minY, before, accuracy: 1, "The hours stay where they were when the block was dropped")
+        let handle = app.descendants(matching: .any)["plannerResize-planner-design"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        let grip = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+        grip.click(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: 32)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Estimate: ' OR label BEGINSWITH 'Estimate: '")).firstMatch.waitForExistence(timeout: 5), "The resize was saved\n" + app.debugDescription)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(clock.frame.minY, before, accuracy: 1, "The hours stay where they were after a resize")
+    }
+
     // MARK: Schedule my day (Phase 11.2). `--schedule-fixture` seeds three meetings, working hours of 9:00 to 17:30 and six estimated tasks.
 
     private func scheduleGhost(_ app: XCUIApplication, _ index: Int) -> XCUIElement { app.descendants(matching: .any)["scheduleGhost-schedule-\(index)"].firstMatch }
