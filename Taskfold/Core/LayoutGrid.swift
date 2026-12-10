@@ -66,7 +66,9 @@ enum UpcomingColumns {
     }
     static func dayDetail(_ key: String, calendar: Calendar = .current) -> String? {
         guard let date = Dates.parse(key, calendar: calendar) else { return nil }
-        return calendar.shortMonthSymbols[calendar.component(.month, from: date) - 1] + " " + String(calendar.component(.day, from: date))
+        // The locale's own day and month order ("9 Dec" or "Dec 9"), the format list headers and cards use, so a board
+        // and its list never show two date formats.
+        return date.formatted(Date.FormatStyle(locale: calendar.locale ?? .current, calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day())
     }
 }
 

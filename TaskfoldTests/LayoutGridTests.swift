@@ -179,6 +179,17 @@ final class LayoutGridTests: XCTestCase {
         XCTAssertEqual(columns[1].tasks.map(\.id), ["a"])
         XCTAssertEqual(columns[0].subtitle, "Nov 11")
     }
+    func testDayDetailFollowsTheLocalesDayAndMonthOrderLikeListHeaders() {
+        var british = calendar(); british.locale = Locale(identifier: "en_GB")
+        XCTAssertEqual(UpcomingColumns.dayDetail("2026-12-09", calendar: british), "9 Dec")
+        var danish = calendar(); danish.locale = Locale(identifier: "en_DK")
+        XCTAssertEqual(UpcomingColumns.dayDetail("2026-12-09", calendar: danish), "9 Dec")
+        XCTAssertEqual(UpcomingColumns.dayDetail("2026-12-09", calendar: calendar()), "Dec 9")
+        // The same style list headers use, in the same locale.
+        let style = Date.FormatStyle(locale: british.locale!, calendar: british, timeZone: british.timeZone).month(.abbreviated).day()
+        XCTAssertEqual(UpcomingColumns.dayDetail("2026-12-31", calendar: british), Dates.parse("2026-12-31", calendar: british)!.formatted(style))
+        XCTAssertNil(UpcomingColumns.dayDetail("not a day", calendar: british))
+    }
     func testUpcomingPutsOverdueFirstAndKeepsCompletedPastWorkOut() {
         let cal = calendar()
         let tasks = [task("late2", due: "2026-11-09"), task("late1", due: "2026-11-02"), task("doneLate", due: "2026-11-03", completed: true), task("today", due: "2026-11-11")]
