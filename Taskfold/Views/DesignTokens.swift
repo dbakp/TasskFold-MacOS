@@ -113,6 +113,8 @@ enum DS {
         static var selectionFill: Color { Color(brand: Brand.ink, opacity: 0.06, darkOpacity: 0.10) }
         /// A hovered Today row (day-ring frame A): ink at 0.05 / 0.06.
         static var hoverFill: Color { Color(brand: Brand.ink, opacity: 0.05, darkOpacity: 0.06) }
+        /// A pressed quiet control (the "New task" row, a day header's "+"): ink at 0.09 / 0.11.
+        static var pressedFill: Color { Color(brand: Brand.ink, opacity: 0.09, darkOpacity: 0.11) }
         /// A small chip inside running text, such as the "30m" in the empty day's teaching line: ink at 0.07 / 0.10.
         static var chipFill: Color { Color(brand: Brand.ink, opacity: 0.07, darkOpacity: 0.10) }
         /// The dark tooltip over the ring ("Drop to plan · +45m → …"): ink, with ground-coloured text.

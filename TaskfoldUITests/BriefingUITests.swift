@@ -119,6 +119,23 @@ final class BriefingUITests: XCTestCase {
         XCTAssertTrue(element(app, "dayPlanEstimateRow").waitForExistence(timeout: 10), "it opens at the Estimate step")
     }
 
+    /// Design review phase 12, item 5: after hours the wrap-up card carries the one "Shut Down"; the header's own
+    /// "Shut down" capsule is hidden while the card shows, and returns to offer the plan once the day is not after hours.
+    @MainActor func testWrapUpCardLeavesOneShutDown() {
+        let app = launch("wrapup"); defer { app.terminate() }
+        XCTAssertTrue(element(app, "briefingWrapUpCard").waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(element(app, "briefingShutDown").exists, "the card keeps its Shut Down")
+        XCTAssertEqual(element(app, "briefingShutDown").label, "Shut Down")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertFalse(element(app, "dayShutdown").exists, "the header capsule is hidden while the wrap-up card shows")
+        let shutDowns = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "Shut down"))
+        XCTAssertEqual(shutDowns.count, 1, "one Shut Down on Today\n" + app.debugDescription)
+        // The morning keeps its header capsule: hiding is tied to the wrap-up card, not to the fixture.
+        let morning = launch("morning"); defer { morning.terminate() }
+        todayLoaded(morning)
+        XCTAssertTrue(element(morning, "planDay").waitForExistence(timeout: 10), morning.debugDescription)
+    }
+
     /// Acceptance 4: at 17:48 with two open tasks the wrap-up card shows; Shut Down opens the existing flow; once the day is
     /// closed the card is gone.
     @MainActor func testWrapUpCardOpensShutdownAndLeavesAfterIt() {

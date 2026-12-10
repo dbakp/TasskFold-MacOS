@@ -23,6 +23,9 @@ struct TodayHero: View {
     /// The clear-day view is showing (no Today tasks at all): the header keeps the title and date and drops the ring and the teach line.
     var clearDay = false
     var flight: FoldFlight
+    /// Whether the wrap-up card is showing under the header at this time. It carries "Shut Down", so the header's own
+    /// "Shut down" capsule is hidden while it shows (design review phase 12, item 5).
+    var wrapUpShowing: (Date) -> Bool = { _ in false }
     let shutdown: () -> Void
     let setHours: () -> Void
 
@@ -170,7 +173,9 @@ struct TodayHero: View {
     }
     @ViewBuilder private func button(fix: [Record]) -> some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            let prompt = store.dayPlanPrompt(now: context.date)
+            // The briefing fixture pins its own clock (17:48 for the wrap-up), so the header and the card agree at any hour.
+            let now = BriefingFixture.now ?? context.date
+            let prompt = store.dayPlanPrompt(now: now)
             if workspace.planTrayShown {
                 textButton("Done planning", identifier: "planDay", hint: "Closes Plan your day") { workspace.planTrayShown = false }
             } else if ring.isOver && !fix.isEmpty {
@@ -178,7 +183,8 @@ struct TodayHero: View {
             } else if !ring.hasWorkingHours {
                 textButton("Set hours", identifier: "setWorkingHours", hint: "Sets your working hours so the ring can show free time", action: setHours)
             } else if prompt == .shutdown && !DayRingFixture.holdsPlan {
-                textButton("Shut down", identifier: "dayShutdown", hint: "Review today and close it", action: shutdown)
+                // After hours the wrap-up card's "Shut Down" is the one way in; without the card the capsule offers it.
+                if !wrapUpShowing(now) { textButton("Shut down", identifier: "dayShutdown", hint: "Review today and close it", action: shutdown) }
             } else {
                 textButton("Plan", shortcut: "\u{2318}P", identifier: "planDay", hint: "Opens Plan your day. Drag tasks onto the ring to plan them for today") { workspace.planTrayShown = true }
             }
@@ -405,7 +411,8 @@ enum DayRingFixture {
     }
     #endif
     /// Captures run at any hour, so the fixture never swaps Plan for Shut down.
-    static var holdsPlan: Bool { frame != nil || BriefingFixture.enabled }
+    /// The wrap-up fixture is the exception: it is the after-hours state itself, so the header behaves as it does after hours.
+    static var holdsPlan: Bool { frame != nil || (BriefingFixture.enabled && !BriefingFixture.afterHours) }
 
     #if DEBUG
     @MainActor static func apply(store: Store, workspace: Workspace) {

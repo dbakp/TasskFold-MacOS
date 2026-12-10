@@ -15,6 +15,10 @@ struct ProjectColumn: Identifiable {
 }
 
 struct ProjectBoard: View {
+    /// The board's leading and trailing inset. The page title above takes the same inset, so it starts on the first column's edge.
+    static let horizontalInset = DS.Space.xl
+    /// One-off board geometry: a column is 280 pt wide whatever the window.
+    static let columnWidth: CGFloat = 280
     @Environment(Workspace.self) private var workspace
     let columns: [ProjectColumn]
     var identifier = "projectBoard"
@@ -35,9 +39,9 @@ struct ProjectBoard: View {
             HStack(alignment: .top, spacing: DS.Space.l) {
                 ForEach(columns) { column in
                     BoardColumn(column: column, order: order, moveMenuTitle: moveMenuTitle, compactDate: compactDate, showsProject: showsProject, canDrag: canDrag, destinations: columns.filter(\.receivesDrops), add: { add(column) })
-                        .frame(width: 280).id(column.id)
+                        .frame(width: Self.columnWidth).id(column.id)
                 }
-            }.padding(.horizontal, DS.Space.xl).padding(.bottom, DS.Space.m)
+            }.padding(.horizontal, Self.horizontalInset).padding(.bottom, DS.Space.m)
             .background(BoardEdgeScroller(active: workspace.drag.active))
         }.accessibilityIdentifier(identifier)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
@@ -89,13 +93,13 @@ private struct BoardColumn: View {
         VStack(spacing: 0) {
             HStack {
                 Button { toggleCollapsed() } label: {
-                    HStack { Image(systemName: collapsed ? "chevron.right" : "chevron.down"); Text(column.title); if let subtitle = column.subtitle { Text(subtitle).font(DS.Font.taskNote).foregroundStyle(DS.Palette.textSecondary) }; Text(TaskKind.listCountLabel(column.tasks)).foregroundStyle(.secondary) }
+                    HStack { Image(systemName: collapsed ? "chevron.right" : "chevron.down"); Text(column.title); if let subtitle = column.subtitle { Text(subtitle).font(DS.Font.taskNote).foregroundStyle(DS.Palette.textSecondary) }; Text(TaskKind.listCountLabel(column.tasks)).monospacedDigit().foregroundStyle(DS.Palette.textTertiary) }
                 }.buttonStyle(.plain).accessibilityIdentifier("board-collapse-" + column.sectionID)
                     .accessibilityLabel(headerLabel)
                     .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
                 Spacer()
                 if column.receivesDrops { Button(action: add) { Image(systemName: "plus") }.buttonStyle(.borderless).help("Add task to \(column.title)").accessibilityLabel("Add task to \(column.title)").accessibilityIdentifier("board-add-" + column.sectionID) }
-            }.padding(12).modifier(DropHeader(day: column.id, enabled: column.receivesDrops))
+            }.padding(DS.Space.m).modifier(DropHeader(day: column.id, enabled: column.receivesDrops))
             if !collapsed {
                 List(selection: Binding(get: { workspace.selection }, set: { workspace.selection = $0; workspace.details.listSelectionChanged($0) })) {
                     if !overdue.isEmpty {
@@ -105,7 +109,10 @@ private struct BoardColumn: View {
                             Button {
                                 overdueCollapsed.toggle()
                                 if overdueCollapsed { workspace.selection.subtract(workspace.visibleTasks(overdue).map(\.id)) }
-                            } label: { Label("Overdue · \(overdue.count)", systemImage: overdueCollapsed ? "chevron.right" : "chevron.down") }.buttonStyle(.plain)
+                            } label: {
+                                // The same count style as every other header (design review phase 12, item 6): plain, right after the title.
+                                Label { Text("Overdue") + Text("  \(overdue.count)").fontWeight(.regular).monospacedDigit().foregroundStyle(DS.Palette.textTertiary) } icon: { Image(systemName: overdueCollapsed ? "chevron.right" : "chevron.down") }
+                            }.buttonStyle(.plain).accessibilityLabel("Overdue, \(overdue.count) \(overdue.count == 1 ? "task" : "tasks")").accessibilityValue(overdueCollapsed ? "Collapsed" : "Expanded")
                         }
                     }
                     rows(regular)
@@ -138,14 +145,15 @@ private struct BoardColumn: View {
                 }
                 .onDeleteCommand { workspace.delete(workspace.selection) }
             } else { Spacer(minLength: 0) }
-        }.background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 12))
+        }.background(.quaternary.opacity(0.35), in: .rect(cornerRadius: DS.Radius.xl, style: .continuous))
+        .accessibilityElement(children: .contain).accessibilityIdentifier("board-column-" + column.id)
     }
     @ViewBuilder private func rows(_ tasks: [Record]) -> some View {
         ForEach(workspace.visibleTasks(tasks)) { task in
             TaskRowView(task: task, compactDate: compactDate)
                 .modifier(DayDragRow(task: task, day: column.id, enabled: canDrag(task), orderProvider: { order }))
                 .tag(task.id).listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 3, leading: DS.Space.s, bottom: 3, trailing: DS.Space.s))
+                .listRowInsets(EdgeInsets(top: DS.Space.xs, leading: DS.Space.s, bottom: DS.Space.xs, trailing: DS.Space.s))
         }
         .onMove { DayDropHandling(workspace: workspace, day: column.id, tasks: tasks).move(from: $0, to: $1) }
         .onInsert(of: [.taskfoldTask]) { DayDropHandling(workspace: workspace, day: column.id, tasks: tasks).insert(at: $0, providers: $1) }

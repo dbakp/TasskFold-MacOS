@@ -228,6 +228,8 @@ enum BriefingFixture {
         return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: Date())
     }
     static var connected: Bool? { variant == nil ? nil : variant != "nocalendar" }
+    /// The wrap-up variant sits after working hours.
+    static var afterHours: Bool { variant == "wrapup" }
     /// What the ring reads: the same meetings, or none when the fixture has no calendar, exactly as the real ring reads `CalendarBusyStore`.
     static var ringEvents: [PlannerEvent]? { connected == false ? [] : events }
     /// Three meetings from 09:30: 3 h 30 m busy against 09:00 to 17:00 leaves 4 h 30 m free (the mockup).
@@ -288,6 +290,7 @@ enum BriefingFixture {
     }
     #else
     static var enabled: Bool { false }
+    static var afterHours: Bool { false }
     static var now: Date? { nil }
     static var connected: Bool? { nil }
     static var events: [PlannerEvent]? { nil }

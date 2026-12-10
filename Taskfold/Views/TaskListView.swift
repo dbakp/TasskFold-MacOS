@@ -297,6 +297,16 @@ struct TaskListView: View {
                                  tasks: ordered(rowsBySection[section == "none" ? "" : section] ?? [], day: group.key))
         }
     }
+    /// The board is on screen: the layout is Board and there is something to put in columns (an empty dated board falls back to the list).
+    private var showsBoard: Bool { boardLayout && (!projectID.isEmpty || !boardColumns.isEmpty) }
+    /// The horizontal inset of full-width content (a board's first column, the month grid); nil in list layout, where the
+    /// title sits over the reading column. The title header takes the same inset so it leads the content it labels.
+    private var wideContentInset: CGFloat? {
+        guard store.filterError(scope) == nil else { return nil }
+        if calendarLayout { return MonthCalendarView.horizontalInset }
+        if case .saved = scope { return layoutMode == .board ? SavedFilterBoard.horizontalInset : nil }
+        return showsBoard ? ProjectBoard.horizontalInset : nil
+    }
     private var boardIdentifier: String {
         switch scope {
         case .project: return "projectBoard"
@@ -369,9 +379,12 @@ struct TaskListView: View {
         @Bindable var workspace = workspace
         VStack(spacing: 0) {
             // One title line in the content (design review mac-r1); the toolbar no longer repeats it.
+            // List: over the reading column, flush with the day headers below (mac-r2 L-7). Board and Calendar: on the leading
+            // edge of the content under it, at that content's own inset (design review phase 12), so the title starts where the first column does.
+            let inset = wideContentInset
             titleHeader
-                .padding(.leading, 0).padding(.trailing, DS.Space.xxl).padding(.top, DS.Space.l).padding(.bottom, DS.Space.xs) // flush with the day headers below (mac-r2 L-7)
-                .frame(maxWidth: ReadingColumn.width).frame(maxWidth: .infinity)
+                .padding(.leading, inset ?? 0).padding(.trailing, inset ?? DS.Space.xxl).padding(.top, DS.Space.l).padding(.bottom, DS.Space.xs)
+                .frame(maxWidth: inset == nil ? ReadingColumn.width : .infinity).frame(maxWidth: .infinity)
                 .zIndex(1) // the ring's drop tooltip draws over the list
                 .sheet(isPresented: $hoursSettings) { PlannerSettingsView(busy: ringBusy) }
             if let failure = store.filterError(scope) {
@@ -388,7 +401,7 @@ struct TaskListView: View {
                 MonthCalendarView(tasks: calendarTasks, month: $calendarMonth, selectedDay: $calendarDay, identifier: scope == .upcoming ? "upcomingCalendar" : "projectCalendar",
                                   canDrag: canDragReschedule, add: beginCalendarAdd)
             }
-            else if boardLayout && (!projectID.isEmpty || !boardColumns.isEmpty) {
+            else if showsBoard {
                 ProjectBoard(columns: boardColumns, identifier: boardIdentifier, moveMenuTitle: boardMoveTitle, compactDate: dated, showsProject: scope == .upcoming,
                              canDrag: projectID.isEmpty ? canDragReschedule : { _ in true }, add: beginBoardAdd)
             } else if appkitEngine {
@@ -573,6 +586,8 @@ struct TaskListView: View {
                               ring: TodayRingMemo.ring(store: store, events: BriefingFixture.ringEvents ?? ringBusy.events, on: Date()), hue: hue,
                               // Segments wait for their folding row to land (round 3); with Reduce Motion they fill at once.
                               pending: reduceMotion ? [] : Set(workspace.lingering.keys).subtracting(flight.landed), clearDay: showsClearDay && datedEmpty, flight: flight,
+                              // One Shut Down (design review phase 12, item 5): while the wrap-up card below is showing, the header's capsule steps aside.
+                              wrapUpShowing: { now in BriefingMemo.outcome(store: store, events: BriefingFixture.events ?? ringBusy.events, calendarConnected: BriefingFixture.connected ?? ringBusy.anyConnected, now: now).wrapUp != nil },
                               shutdown: { workspace.shuttingDown = true }, setHours: { hoursSettings = true })
                     // Your day at a glance (Phase 11.13): the morning card before noon, the wrap-up card after working hours.
                     BriefingCards(events: ringBusy.events, calendarConnected: ringBusy.anyConnected)
@@ -619,7 +634,17 @@ struct TaskListView: View {
     }
     /// Lists that take a new task in place: not Completed, a filter, Assigned to me, or a search's results.
     private var showsInlineAdd: Bool { scope != .completed && !isSavedFilterScope && workspace.section != .assigned && workspace.search.isEmpty }
-    private func revealQuickAdd() { captureSection = ""; captureDateOverride = nil; captureProjectOverride = nil; quickAddVisible = true }
+    private func revealQuickAdd() { captureSection = ""; captureDateOverride = selectedUpcomingDay; captureProjectOverride = nil; quickAddVisible = true }
+    /// Upcoming with one task selected: New Task (⌘N) fills in that task's day, so the keyboard can add to a chosen day
+    /// (design review phase 12, item 7). Overdue and undated selections keep the default, tomorrow.
+    private var selectedUpcomingDay: Date? {
+        guard scope == .upcoming, workspace.section.scope == scope, workspace.selection.count == 1,
+              let id = workspace.selection.first, let task = workspace.taskRecord(id), !task.completed else { return nil }
+        var read = TaskPlannedDayRead()
+        let day = read.day(task)
+        guard !day.isEmpty, day >= Dates.day(Date()) else { return nil }
+        return Dates.parse(day)
+    }
 
     private var captureDate: Date? { captureDateOverride ?? (scope == .today ? Date() : scope == .upcoming ? Calendar.current.date(byAdding: .day, value: 1, to: Date()) : nil) }
     private var captureDraft: Record {
@@ -788,13 +813,24 @@ struct TaskListView: View {
         guard scope == .today, day == Dates.day(Date()) else { return true }
         return dayGroups.contains { $0.0 == "Overdue" && !$0.1.isEmpty }
     }
+    /// Upcoming's day headers end in a "+" (design review phase 12, item 7), so the "New task" row stays only on a day with
+    /// nothing in it, where it is the day's one line. Today has no "+" in its header and keeps the row.
+    private func showsDayAddRow(_ tasks: [Record]) -> Bool { showsInlineAdd && (scope != .upcoming || workspace.visibleTasks(tasks).isEmpty) }
+    /// "Add task to Friday 11 December"; the two named days read "Today, 9 December" and "Tomorrow, 10 December".
+    static func dayAddLabel(_ day: String, now: Date = Date(), calendar: Calendar = .current) -> String {
+        guard let date = Dates.parse(day) else { return "Add task" }
+        let long = date.formatted(.dateTime.day().month(.wide))
+        if day == Dates.day(now) { return "Add task to Today, " + long }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), day == Dates.day(tomorrow) { return "Add task to Tomorrow, " + long }
+        return "Add task to " + date.formatted(.dateTime.weekday(.wide)) + " " + long
+    }
     private func daySection(_ day: String, _ tasks: [Record], ring: TodayRing? = nil) -> some View {
         let content = SwiftUI.Group {
             ForEach(workspace.visibleTasks(tasks)) { task in row(task).modifier(DayDragRow(task: task, day: day, orderProvider: { order })).tag(task.id).listRowSeparator(.hidden).listRowInsets(Self.rowInsets) }
                 .onMove { DayDropHandling(workspace: workspace, day: day, tasks: tasks).move(from: $0, to: $1) }
                 .onInsert(of: [.taskfoldTask]) { DayDropHandling(workspace: workspace, day: day, tasks: tasks).insert(at: $0, providers: $1) }
             DayEndRow(day: day, isEmpty: tasks.isEmpty).selectionDisabled().listRowSeparator(.hidden)
-            if showsInlineAdd { InlineNewTaskRow { beginInlineAdd(day: day) }.selectionDisabled().listRowSeparator(.hidden) }
+            if showsDayAddRow(tasks) { InlineNewTaskRow { beginInlineAdd(day: day) }.selectionDisabled().listRowSeparator(.hidden) }
         }
         return SwiftUI.Group {
             if showsDayHeader(day) { Section { content } header: { dayHeader(day, tasks, ring: ring) } }
@@ -814,25 +850,30 @@ struct TaskListView: View {
     private func dayHeader(_ day: String, _ tasks: [Record], ring: TodayRing?) -> some View {
         let today = Dates.day(Date())
         let (name, detail, open) = dayHeaderText(day, tasks, ring: ring)
-        return SwiftUI.Group {
-                // "Today 19 Nov", "Saturday 21 Nov · Day off". A 12 pt ring appears only on days with estimates (round 6's dashed circles are gone).
-                let dayOff = ring.map { DayPlan.isDayOff($0, hours: store.workingHours) } ?? false
-                HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
-                    if scope == .upcoming, let ring, !ring.segments.isEmpty {
-                        InlineDayRing(ring: ring, hue: hue, size: 12).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                    }
-                    ListGroupHeader(title: name, detail: (scope == .today && day == today ? "" : detail) + (dayOff ? " · Day off" : ""), count: scope == .today ? open : nil)
-                    Spacer()
-                    if scope == .upcoming, let ring, !dayOff {
-                        let figure = DayPlan.dayFigure(ring, hours: store.workingHours)
-                        if !figure.text.isEmpty { DayFigureText(figure: figure).font(DS.Font.taskMeta) }
-                    }
+        // "Today 19 Nov", "Saturday 21 Nov · Day off". A 12 pt ring appears only on days with estimates (round 6's dashed circles are gone).
+        let dayOff = ring.map { DayPlan.isDayOff($0, hours: store.workingHours) } ?? false
+        return HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
+                if scope == .upcoming, let ring, !ring.segments.isEmpty {
+                    InlineDayRing(ring: ring, hue: hue, size: 12).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                 }
-                .accessibilityLabel(ring.map { DayPlan.dayRingLabel($0, name: name + " " + detail, hours: store.workingHours) } ?? name + " " + detail)
+                ListGroupHeader(title: name, detail: (scope == .today && day == today ? "" : detail) + (dayOff ? " · Day off" : ""), count: scope == .today ? open : nil)
+                Spacer()
+                if scope == .upcoming, let ring, !dayOff {
+                    let figure = DayPlan.dayFigure(ring, hours: store.workingHours)
+                    if !figure.text.isEmpty { DayFigureText(figure: figure).font(DS.Font.taskMeta) }
+                }
             }
             .accessibilityElement(children: .combine)
+            .accessibilityLabel(ring.map { DayPlan.dayRingLabel($0, name: name + " " + detail, hours: store.workingHours) } ?? name + " " + detail)
             .accessibilityIdentifier("day-\(day)")
-            .modifier(DayHeaderDrop(day: day))
+            // Every Upcoming day ends in a "+", after the figure (design review phase 12, item 7); a button of its own, after the heading.
+            if scope == .upcoming && showsInlineAdd {
+                DayAddButton(label: Self.dayAddLabel(day), identifier: "day-add-" + day) { beginInlineAdd(day: day) }
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            }
+        }
+        .modifier(DayHeaderDrop(day: day))
     }
     @ViewBuilder private func groupHeader(_ group: Group) -> some View {
         if !projectID.isEmpty {
@@ -956,11 +997,11 @@ struct TaskListView: View {
                     let text = dayHeaderText(day, tasks, ring: ring)
                     let dayOff = ring.map { DayPlan.isDayOff($0, hours: store.workingHours) } ?? false
                     if showsDayHeader(day) {
-                        line("header:" + day, .header, token: "\(text.name)|\(text.detail)|\(text.open)|\(dayOff)|\(ring?.segments.isEmpty == false)") { dayHeader(day, tasks, ring: ring) }
+                        line("header:" + day, .header, token: "\(text.name)|\(text.detail)|\(text.open)|\(dayOff)|\(ring?.segments.isEmpty == false)|\(showsInlineAdd)") { dayHeader(day, tasks, ring: ring) }
                     }
                     rows(tasks, day: day)
                     line("end:" + day, token: tasks.isEmpty ? "empty" : "") { DayEndRow(day: day, isEmpty: tasks.isEmpty) }
-                    if showsInlineAdd { addRow(day) { beginInlineAdd(day: day) } }
+                    if showsDayAddRow(tasks) { addRow(day) { beginInlineAdd(day: day) } }
                 }
             }
         } else {
@@ -1429,6 +1470,49 @@ private struct OverdueHeader: View {
         self.owner = nil; handler = nil
     }
     func send(_ command: Command) { handler?(command) }
+}
+
+/// The "+" that ends every Upcoming day header (design review phase 12, item 7): the 12 pt crimson plus of the "New task" row,
+/// always visible, in a 24 pt square hit area that ends on the header's trailing edge, where "Reschedule" ends. The header
+/// line keeps its height.
+struct DayAddButton: View {
+    let label: String
+    let identifier: String
+    let action: () -> Void
+    /// The hit area and hover fill: 24 pt square (the review's figure; one-off control geometry, not spacing).
+    static let side: CGFloat = 24
+    /// The glyph's box: `plus` at 12 pt semibold draws about 12 pt wide.
+    static let glyph: CGFloat = 12
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus").font(.system(size: Self.glyph, weight: .semibold)) // exact optical size, as InlineNewTaskRow
+                .frame(width: Self.side, height: Self.side)
+        }
+        .buttonStyle(DayAddButtonStyle())
+        .pointerStyle(.link)
+        .help(label).accessibilityLabel(label).accessibilityIdentifier(identifier)
+        // Lay out as the glyph alone above, below and before it, so the square adds nothing to the line's height and the
+        // figure sits `DS.Space.s` from the glyph. The square's trailing edge is the header's: the list clips there, so an
+        // overhang past it could be neither drawn nor clicked.
+        .padding(.vertical, -(Self.side - Self.glyph) / 2).padding(.leading, -(Self.side - Self.glyph) / 2)
+    }
+}
+
+/// Hover: ink at 5% (6% dark). Pressed: ink at 9% (11% dark), the values `AppKitAddCell` uses. The glyph never changes.
+private struct DayAddButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Surface(configuration: configuration) }
+    private struct Surface: View {
+        let configuration: Configuration
+        @State private var hovering = false
+        var body: some View {
+            configuration.label
+                .foregroundStyle(Color.brandCrimson)
+                .background(RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous)
+                    .fill(configuration.isPressed ? DS.Palette.pressedFill : hovering ? DS.Palette.hoverFill : Color.clear))
+                .contentShape(.rect)
+                .onHover { hovering = $0 }
+        }
+    }
 }
 
 /// The "New task" line at the end of a list or section in the SwiftUI List (the AppKit table draws its own, `AppKitAddCell`).

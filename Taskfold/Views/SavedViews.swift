@@ -431,6 +431,8 @@ struct SavedViewEditor: View {
 }
 
 struct SavedFilterBoard: View {
+    /// The board's inset, shared with the page title above it.
+    static let horizontalInset = DS.Space.xl
     @Environment(Store.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
     let scope: TaskScope
@@ -443,10 +445,10 @@ struct SavedFilterBoard: View {
             // Short windows need wider cards so large text leaves room for actions.
             let columnWidth = textSize.isAccessibilitySize ? min(560, max(280, geometry.size.width - 32)) : (geometry.size.height < 320 ? min(440, max(280, geometry.size.width - 32)) : 280)
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 16) {
+                HStack(alignment: .top, spacing: DS.Space.l) {
                     ForEach(groups) { group in
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(alignment: .firstTextBaseline) { Text(group.name).font(.headline).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true); Spacer(); Text(TaskKind.listCountLabel(group.tasks)).foregroundStyle(.secondary).monospacedDigit() }
+                        VStack(alignment: .leading, spacing: DS.Space.m) {
+                            HStack(alignment: .firstTextBaseline) { Text(group.name).font(.headline).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true); Text(TaskKind.listCountLabel(group.tasks)).foregroundStyle(DS.Palette.textTertiary).monospacedDigit(); Spacer(minLength: 0) }
                             let orderKey = "scope:" + scope.preferenceKey + ":group:" + group.id
                             let ordered = store.viewValue(scope, field: "sort_by", fallback: .string("manual")).text == "manual" ? DayPlacement.arranged(group.tasks, ids: store.record(DayPlacement.table, id: orderKey)?["ids"].list.map(\.text) ?? []) : group.tasks
                             ScrollView(.vertical) {
@@ -464,13 +466,13 @@ struct SavedFilterBoard: View {
                                                 VStack(alignment: .leading, spacing: 6) { Text(task.title).foregroundStyle(.primary).strikethrough(task.completed).multilineTextAlignment(.leading); if let deadline = task.deadline { Label(deadline.formatted(.dateTime.month(.abbreviated).day()), systemImage: "flag.checkered").font(.caption).foregroundStyle(.secondary) }; if let minutes = task.durationMinutes { Label("\(minutes) min", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary) } }
                                                 .frame(maxWidth: .infinity, alignment: .leading)
                                             }.buttonStyle(.plain).accessibilityIdentifier("savedFilterOpen-" + task.id)
-                                        }.padding(12).background(.background, in: .rect(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(.quaternary))
+                                        }.padding(DS.Space.m).background(DS.Palette.card, in: .rect(cornerRadius: DS.Radius.l, style: .continuous)).overlay(RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous).stroke(.quaternary))
                                     }
                                 }.padding(.bottom, 4)
                             }.accessibilityIdentifier("savedFilterColumn-" + group.id)
-                        }.padding(16).frame(width: columnWidth).background(Color.secondary.opacity(0.06), in: .rect(cornerRadius: 18))
+                        }.padding(DS.Space.l).frame(width: columnWidth).background(Color.secondary.opacity(0.06), in: .rect(cornerRadius: DS.Radius.xl, style: .continuous))
                     }
-                }.padding(16).frame(maxHeight: .infinity, alignment: .topLeading)
+                }.padding(.horizontal, Self.horizontalInset).padding(.vertical, DS.Space.l).frame(maxHeight: .infinity, alignment: .topLeading)
             }
         }.accessibilityIdentifier("savedFilterBoard")
     }

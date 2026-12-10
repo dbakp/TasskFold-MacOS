@@ -67,6 +67,44 @@ extension EnvironmentValues {
     }
 }
 
+/// A board card's metadata: items sit on one line, `spacing` apart, and the line wraps where the card ends. An item wider
+/// than the card alone on its line is offered the card's width, so it truncates rather than overflowing.
+struct MetadataFlow: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+    private struct Line { var items: [(index: Int, size: CGSize)] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+    private func lines(_ subviews: Subviews, width: CGFloat) -> [Line] {
+        var lines: [Line] = [], current = Line()
+        for (index, view) in subviews.enumerated() {
+            var size = view.sizeThatFits(.unspecified)
+            if size.width > width { size = view.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+            let needed = current.items.isEmpty ? size.width : current.width + spacing + size.width
+            if !current.items.isEmpty, needed > width { lines.append(current); current = Line() }
+            current.width = current.items.isEmpty ? size.width : current.width + spacing + size.width
+            current.height = max(current.height, size.height)
+            current.items.append((index, size))
+        }
+        if !current.items.isEmpty { lines.append(current) }
+        return lines
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let lines = lines(subviews, width: proposal.width ?? .infinity)
+        let height = lines.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(0, lines.count - 1))
+        return CGSize(width: lines.map(\.width).max() ?? 0, height: height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for line in lines(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for item in line.items {
+                subviews[item.index].place(at: CGPoint(x: x, y: y + line.height / 2), anchor: .leading, proposal: ProposedViewSize(item.size))
+                x += item.size.width + spacing
+            }
+            y += line.height + lineSpacing
+        }
+    }
+}
+
 /// One task in the content list: check control, title, metadata, and a hover-revealed action.
 /// Equatable on its inputs: a list re-render (a click, a hover elsewhere) skips every row whose record and
 /// presentation are unchanged. What the row reads from the store, workspace and environment still updates it.
@@ -224,7 +262,13 @@ struct TaskRowView: View, Equatable {
                 } else if !inInspector, !workspace.nestedRowsList, workspace.section == .assigned || workspace.hierarchyPresentation, let parent = workspace.parentTitle(task.id) {
                     Text(parent).font(DS.Font.taskMeta).foregroundStyle(isSelected ? selectedForeground.opacity(0.9) : DS.Palette.textSecondary).lineLimit(1)
                 }
-                if !listRow || narrow, hasMetadata(planning) {
+                if card != nil, hasMetadata(planning) {
+                    // Board cards: time · project · checklist · label flow on one line and wrap where the card ends, as on the
+                    // Today board (design review phase 12, item 4), instead of one item per line.
+                    MetadataFlow(spacing: DS.Space.s, lineSpacing: DS.Space.xs) { metadata(wrapping: false, planning: planning) }
+                        .labelStyle(.titleAndIcon).lineLimit(1)
+                        .font(DS.Font.taskMeta).foregroundStyle(isSelected ? selectedForeground.opacity(0.9) : DS.Palette.textSecondary)
+                } else if !listRow || narrow, hasMetadata(planning) {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: DS.Space.s) { metadata(wrapping: false, planning: planning) }
                             .labelStyle(.titleAndIcon).lineLimit(1).fixedSize(horizontal: true, vertical: false)
@@ -239,15 +283,17 @@ struct TaskRowView: View, Equatable {
                 AssigneeMenu(task: task, selected: isSelected) { workspace.assign(task.id, to: $0) }
             }
         }
-        .overlay(alignment: .topTrailing) { if card != nil, !inInspector { trailing.background(DS.Palette.surfaceRaised, in: .rect(cornerRadius: DS.Radius.s)).opacity(hovering || isSelected ? 1 : 0).allowsHitTesting(hovering || isSelected) } }
+        .overlay(alignment: .topTrailing) { if card != nil, !inInspector { trailing.background(DS.Palette.card, in: .rect(cornerRadius: DS.Radius.s, style: .continuous)).opacity(hovering || isSelected ? 1 : 0).allowsHitTesting(hovering || isSelected) } }
         .padding(.vertical, inInspector ? DS.Space.xxs : card == nil ? DS.Size.rowVerticalPadding(compact: density == "compact") - (listRow ? DS.Space.xxs : 0) : DS.Space.s)
         .padding(.horizontal, card == nil ? DS.Space.xs : DS.Space.s)
         .frame(minHeight: inInspector ? 28 : DS.Size.rowMinHeight)
         .background {
             if card != nil {
-                RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous).fill(DS.Palette.surfaceRaised)
-                    .overlay { RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous).fill(isSelected ? DS.Palette.selectionFill : hovering ? DS.Palette.surfaceSunken.opacity(0.5) : Color.clear) }
-                    .overlay { RoundedRectangle(cornerRadius: DS.Radius.m, style: .continuous).strokeBorder(DS.Palette.separator.opacity(0.6), lineWidth: 0.5) }
+                // `card` is white in light mode and one step above the column in dark mode (#2C2629 over about #1C191B), so a
+                // card reads as raised in both (design review phase 12, item 2); the control background sat level with the column.
+                RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous).fill(DS.Palette.card)
+                    .overlay { RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous).fill(isSelected ? DS.Palette.selectionFill : hovering ? DS.Palette.surfaceSunken.opacity(0.5) : Color.clear) }
+                    .overlay { RoundedRectangle(cornerRadius: DS.Radius.l, style: .continuous).strokeBorder(DS.Palette.separator.opacity(0.6), lineWidth: 0.5) }
             } else {
                 RoundedRectangle(cornerRadius: DS.Radius.s, style: .continuous).fill(isSelected && !nativeSelectionInk ? DS.Palette.selectionFill : todayRingRow && ringFlight?.hoveredID == task.id ? DS.Palette.hoverFill : Color.clear)
             }
