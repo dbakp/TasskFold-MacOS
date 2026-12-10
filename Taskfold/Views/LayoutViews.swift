@@ -36,6 +36,8 @@ struct LayoutPicker: View {
 
 /// A month of tasks by due date, with the selected day's list beside it.
 struct MonthCalendarView: View {
+    /// The month grid's inset, shared with the page title above it.
+    static let horizontalInset = DS.Space.l
     @Environment(Store.self) private var store
     @Environment(Workspace.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -635,7 +635,7 @@ struct TaskInspectorForm: View {
 
     // MARK: Sections
 
-    /// A section header in ink, 13 pt semibold, with a quiet trailing summary ("1 of 2"). Clicking it collapses the section.
+    /// A section header in ink, 13 pt semibold, with a quiet summary after the title ("Subtasks 1 of 2"). Clicking it collapses the section.
     private func block<Content: View>(_ id: String, _ title: String, summary: String? = nil, help: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         let collapsed = collapsedSections.contains(id)
         return VStack(alignment: .leading, spacing: DS.Space.xs) {
@@ -644,9 +644,10 @@ struct TaskInspectorForm: View {
             } label: {
                 HStack(spacing: DS.Space.xs) {
                     Text(title).font(DS.Font.sectionHeader).foregroundStyle(DS.Palette.textSecondary)
+                    // One count style on the Mac (design review phase 12, item 6): plain, tertiary, right after the title.
+                    if let summary { Text(summary).font(DS.Font.sectionHeader.weight(.regular)).monospacedDigit().foregroundStyle(DS.Palette.textTertiary).padding(.leading, DS.Space.xs) }
                     if collapsed { Image(systemName: "chevron.right").font(DS.Font.badge).foregroundStyle(DS.Palette.textTertiary).accessibilityHidden(true) }
                     Spacer(minLength: 0)
-                    if let summary { Text(summary).font(DS.Font.taskMeta).foregroundStyle(DS.Palette.textSecondary) }
                 }.contentShape(.rect)
             }
             .buttonStyle(.plain).help(help ?? "").accessibilityLabel(title + (summary.map { ", " + $0 } ?? "")).accessibilityValue(collapsed ? "Collapsed" : "Expanded").accessibilityIdentifier("section-" + id)

@@ -1424,6 +1424,121 @@ final class TaskfoldMacUITests: XCTestCase {
         XCTAssertTrue(dropped.frame.midX >= target.frame.minX - 1 && dropped.frame.midX <= target.frame.maxX + 1, "The card dropped on the day that was off-screen when the drag began (\(dropped.frame) vs \(target.frame))")
     }
 
+    // MARK: Design review phase 12
+
+    /// The leading edge of the board's first column: the smallest minX among the column backgrounds.
+    @MainActor private func firstBoardColumnMinX(_ app: XCUIApplication) -> CGFloat? {
+        let columns = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "board-column-"))
+        guard columns.firstMatch.waitForExistence(timeout: 10) else { return nil }
+        return columns.allElementsBoundByIndex.map(\.frame.minX).min()
+    }
+
+    /// Phase 12, item 1: in Board layout the page title sits on the board's leading edge, flush with the first column, on
+    /// Upcoming, a project and Today (where the ring leads the title line). In List layout it stays over the reading column.
+    @MainActor func testBoardTitleStartsOnTheFirstColumnsEdge() throws {
+        func launch(_ layout: String) -> XCUIApplication {
+            let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--preview", "--capture-layout=" + layout, "--appearance=light"]; app.launch(); return app
+        }
+        // Upcoming: the title's own leading edge is the column's.
+        var app = launch("upcoming:board")
+        XCTAssertTrue(app.scrollViews["upcomingBoard"].waitForExistence(timeout: 15), app.debugDescription)
+        var column = try XCTUnwrap(firstBoardColumnMinX(app))
+        var title = app.descendants(matching: .any)["listTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.frame.minX, column, accuracy: 1, "Upcoming's title starts on the first column's edge")
+        XCTAssertEqual(app.descendants(matching: .any)["listSubtitle"].firstMatch.frame.minX, column, accuracy: 1, "and so does the line under it")
+        app.terminate()
+
+        // A project: the colour dot leads the title, so the dot's line (the subtitle shares its edge) is the column's.
+        app = launch("project:board")
+        XCTAssertTrue(app.scrollViews["projectBoard"].waitForExistence(timeout: 15), app.debugDescription)
+        column = try XCTUnwrap(firstBoardColumnMinX(app))
+        let subtitle = app.descendants(matching: .any)["listSubtitle"].firstMatch
+        XCTAssertTrue(subtitle.waitForExistence(timeout: 5))
+        XCTAssertEqual(subtitle.frame.minX, column, accuracy: 1, "A project board's header starts on the first column's edge")
+        title = app.descendants(matching: .any)["listTitle"].firstMatch
+        XCTAssertLessThan(title.frame.minX - column, 24, "the title follows its dot, not the reading column")
+        app.terminate()
+
+        // Today: the ring leads the title line and starts on the column's edge; the title follows it.
+        app = launch("today:board")
+        XCTAssertTrue(app.scrollViews["todayBoard"].waitForExistence(timeout: 15), app.debugDescription)
+        column = try XCTUnwrap(firstBoardColumnMinX(app))
+        let header = app.descendants(matching: .any)["ringDropTarget"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 5))
+        XCTAssertEqual(header.frame.minX, column, accuracy: 1, "Today's header (ring, title, capsule) takes the board's frame")
+        app.terminate()
+
+        // List layout is unchanged: the title sits over the reading column, flush with the day headers, not at the content edge.
+        app = launch("upcoming:list")
+        let day = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND NOT identifier BEGINSWITH %@ AND NOT identifier BEGINSWITH %@", "day-", "day-add-", "day-end-")).firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 15), app.debugDescription)
+        title = app.descendants(matching: .any)["listTitle"].firstMatch
+        XCTAssertEqual(title.frame.minX, day.frame.minX, accuracy: 1, "In List layout the title stays flush with the day headers")
+        app.terminate()
+    }
+
+    /// Phase 12, item 7: every Upcoming day header ends in an always-visible "+", labelled with the day, which opens Quick
+    /// Add with that day filled in. Days that have tasks no longer end in a "New task" row, and Overdue has no "+".
+    @MainActor func testUpcomingDayHeaderAddButton() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture", "--section=upcoming"]; app.launch(); defer { app.terminate() }
+        let key = DateFormatter(); key.dateFormat = "yyyy-MM-dd"; key.locale = Locale(identifier: "en_US_POSIX")
+        let today = Date(), tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let long: (Date) -> String = { $0.formatted(.dateTime.day().month(.wide)) }
+        let todayAdd = app.buttons["day-add-" + key.string(from: today)], tomorrowAdd = app.buttons["day-add-" + key.string(from: tomorrow)]
+        XCTAssertTrue(todayAdd.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(tomorrowAdd.exists, "Tomorrow has a task and still ends in a +")
+        // Always visible, not hover-only: both are on screen, inside the window, before the pointer has been anywhere near them.
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(window.contains(todayAdd.frame) && window.contains(tomorrowAdd.frame), "The + is on screen without hovering (\(todayAdd.frame), \(tomorrowAdd.frame))")
+        XCTAssertEqual(todayAdd.label, "Add task to Today, " + long(today))
+        XCTAssertEqual(tomorrowAdd.label, "Add task to Tomorrow, " + long(tomorrow))
+        // 24 pt square hit area, at the trailing end of its header.
+        XCTAssertEqual(tomorrowAdd.frame.width, 24, accuracy: 1); XCTAssertEqual(tomorrowAdd.frame.height, 24, accuracy: 1)
+        let header = app.descendants(matching: .any)["day-" + key.string(from: tomorrow)].firstMatch
+        XCTAssertTrue(header.exists)
+        XCTAssertGreaterThan(tomorrowAdd.frame.midX, header.frame.maxX - 1, "The + follows the heading at the trailing end")
+        XCTAssertEqual(tomorrowAdd.frame.midY, header.frame.midY, accuracy: 4, "and is centred on the header line")
+        // One per day header; none on Overdue; no "New task" row under a day that has tasks.
+        let adds = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "day-add-"))
+        XCTAssertEqual(adds.count, 2, "Today and Tomorrow, not Overdue\n" + app.debugDescription)
+        XCTAssertTrue(app.descendants(matching: .any)["overdueToggle"].firstMatch.exists)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "addTaskInline").count, 0, "Days with tasks have no New task row")
+
+        // The + opens Quick Add with its day filled in, and the task lands in that day.
+        tomorrowAdd.click()
+        let input = app.textFields["quickAdd"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5), "The + opens Quick Add")
+        let chip = app.descendants(matching: .any)["quickPropertyChips"].firstMatch
+        XCTAssertTrue(app.waitUntil { chip.exists && app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "Tomorrow", "Tomorrow")).count > 0 }, "Quick Add shows Tomorrow\n" + app.debugDescription)
+        // A draft kept from an earlier run of this workspace must not ride along.
+        input.click(); app.typeKey("a", modifierFlags: .command); input.typeText("Added from the header\n")
+        let added = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Added from the header")).firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertGreaterThan(added.frame.minY, header.frame.maxY - 1, "The new task sits under Tomorrow")
+        XCTAssertEqual(adds.count, 2, "and its day still has one +")
+    }
+
+    /// Phase 12, item 7 (keyboard): in Upcoming, ⌘N with a task selected fills in that task's day; with nothing selected it stays tomorrow.
+    @MainActor func testUpcomingNewTaskUsesTheSelectedTasksDay() throws {
+        let app = XCUIApplication(); app.launchArguments = ["--uitesting", "--day-drag-fixture", "--section=upcoming"]; defer { app.terminate() }
+        // "Today first" is selected the way a capture selects a row, so no details popover is in the way of the shortcut.
+        app.launchArguments.append("--select-title=Today first"); app.launch()
+        let row = app.staticTexts["title-drag-fixture-1"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15), app.debugDescription)
+        Thread.sleep(forTimeInterval: 2)   // the launch argument selects after one second
+        app.typeKey("n", modifierFlags: .command)
+        let input = app.textFields["quickAdd"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.click(); app.typeKey("a", modifierFlags: .command); input.typeText("Added with the keyboard\n")
+        let added = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Added with the keyboard")).firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout: 5), app.debugDescription)
+        let key = DateFormatter(); key.dateFormat = "yyyy-MM-dd"; key.locale = Locale(identifier: "en_US_POSIX")
+        let tomorrowHeader = app.descendants(matching: .any)["day-" + key.string(from: Calendar.current.date(byAdding: .day, value: 1, to: Date())!)].firstMatch
+        XCTAssertTrue(tomorrowHeader.exists)
+        XCTAssertLessThan(added.frame.minY, tomorrowHeader.frame.minY, "The task went to Today, the selected task's day, not to tomorrow")
+    }
+
     /// The Calendar view switcher is a native segmented control in the toolbar (Lighter Mac 2), whose segments macOS
     /// reports as radio buttons; the accessibility-size header still uses buttons.
     @MainActor private func calendarModeControl(_ app: XCUIApplication, _ title: String) -> XCUIElement {
